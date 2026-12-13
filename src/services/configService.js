@@ -24,6 +24,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   approvedStatusNames: ['Approved', 'Done'],
   coordinatorGroup: '',
   reviewerGroup: '',
+  urgencyToPriority: {
+    high: 'High',
+    medium: 'Medium',
+    normal: 'Low',
+  },
   llmEnabled: false,
   llmDailyCap: 50,
 });
@@ -85,6 +90,10 @@ export function normalizeConfig(raw = {}) {
       : [...DEFAULT_CONFIG.approvedStatusNames],
     coordinatorGroup: typeof source.coordinatorGroup === 'string' ? source.coordinatorGroup.trim() : '',
     reviewerGroup: typeof source.reviewerGroup === 'string' ? source.reviewerGroup.trim() : '',
+    urgencyToPriority: {
+      ...DEFAULT_CONFIG.urgencyToPriority,
+      ...(source.urgencyToPriority && typeof source.urgencyToPriority === 'object' ? source.urgencyToPriority : {}),
+    },
     llmEnabled: Boolean(source.llmEnabled),
     llmDailyCap: Number.isInteger(parsedCap) && parsedCap >= 1 && parsedCap <= 1000
       ? parsedCap

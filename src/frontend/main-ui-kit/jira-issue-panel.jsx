@@ -5,6 +5,7 @@ import ForgeReconciler, {
   ButtonGroup,
   DynamicTable,
   Heading,
+  HorizontalBarChart,
   Image,
   Inline,
   Link,
@@ -292,6 +293,21 @@ const App = () => {
             </SectionMessage>
           ) : null}
 
+          {data.imageAttachments?.length ? (
+            <SectionMessage appearance="information" title="Attached RFI Drawings & Photos">
+              <Stack space="space.100">
+                {data.imageAttachments.map((att) => (
+                  <Stack key={att.id ?? att.filename} space="space.050">
+                    {att.dataUrl ? (
+                      <Image src={att.dataUrl} alt={att.filename} width="100%" />
+                    ) : null}
+                    <Text>{att.note ?? att.filename}</Text>
+                  </Stack>
+                ))}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
           {needsClarification ? (
             <SectionMessage appearance="warning" title="Clarification Required">
               <Stack space="space.100">
@@ -472,6 +488,19 @@ const App = () => {
                       },
                     ],
                   }))}
+                />
+                <HorizontalBarChart
+                  title="Extracted Values to Scale"
+                  data={analysis.discrepancy.rows.map((row) => ({
+                    label: `${row.reference} (${row.value})`,
+                    value: row.normalized,
+                    role: row.governing ? 'Governing' : 'Conflicting',
+                  }))}
+                  xAccessor="label"
+                  yAccessor="value"
+                  colorAccessor="role"
+                  height={220}
+                  hideMenu
                 />
                 {analysis.discrepancy.summary ? <Text>{analysis.discrepancy.summary}</Text> : null}
               </Stack>

@@ -339,4 +339,41 @@ describe('Jira issue panel resolver identity', () => {
     expect(saveRfiAnalysis).toHaveBeenCalled();
     expect(syncRfiProperty).toHaveBeenCalledWith('CLSD-17', 'account-123');
   });
+
+  it('loads user-attached PNG images as base64 data URLs and flags non-image PDFs', async () => {
+    const requestJira = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => Uint8Array.from(Buffer.from('fakepng')).buffer,
+    });
+    api.asUser.mockReturnValue({ requestJira });
+    readJiraIssue.mockResolvedValue({
+      fields: {
+        assignee: { accountId: 'reviewer-1' },
+        attachment: [
+          { id: 'att-1', filename: 'site-photo.png', mimeType: 'image/png', size: 1024 },
+          { id: 'att-2', filename: 'sheet-s204.pdf', mimeType: 'application/pdf', size: 2048 },
+        ],
+      },
+    });
+    listClockEvents.mockResolvedValue([]);
+
+    const data = await handler.getRfiPanelData({
+      context: {
+        accountId: 'reviewer-1',
+        extension: { issue: { key: 'CLSD-17' } },
+      },
+    });
+
+    expect(data.imageAttachments).toHaveLength(2);
+    expect(data.imageAttachments[0]).toMatchObject({
+      filename: 'site-photo.png',
+      dataUrl: `data:image/png;base64,${Buffer.from('fakepng').toString('base64')}`,
+    });
+    expect(data.imageAttachments[1]).toMatchObject({
+      filename: 'sheet-s204.pdf',
+      dataUrl: null,
+    });
+    expect(data.imageAttachments[1].note).toContain('Open "sheet-s204.pdf" in Jira Attachments');
+  });
 });

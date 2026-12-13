@@ -14,7 +14,8 @@ import { analyzeRfiQuestion, isRfiIssue } from './rfiAnalysisEngine';
 import { retrieveRfiEvidence } from './rfiEvidence';
 import { suggestReviewer } from './reviewerRouter';
 import { toPlainText } from './adfText';
-import { readJiraIssue } from './jiraIssue';
+import { readJiraIssue, syncNativeJiraFields } from './jiraIssue';
+import { normalizeClockEvents, summarizeContractClock } from './contractClock';
 import { syncRfiProperty } from './rfiProperty';
 import { normalizeConfig } from './configService';
 
@@ -177,12 +178,36 @@ export async function handleRfiAnalysis(event, context) {
       ...(evidence.analysis.incompleteNotices ?? []),
       ...incompleteNotices,
     ])];
+    let nativeFieldSync = null;
+    if (typeof syncNativeJiraFields === 'function') {
+      try {
+        const events = await listClockEvents(issueKey);
+        const start = events.find((event) => event.type === 'started');
+        const clock = Number.isInteger(start?.details?.responseDays)
+          ? summarizeContractClock({
+              events: normalizeClockEvents(events),
+              responseDays: start.details.responseDays,
+              holidays: start.details.holidays ?? [],
+            })
+          : null;
+        nativeFieldSync = await syncNativeJiraFields(issueKey, {
+          deadlineDate: clock?.deadlineDate ?? null,
+          urgency: analysis.urgency,
+          config,
+          userId,
+        });
+      } catch (syncError) {
+        nativeFieldSync = { synced: false, error: syncError.message };
+      }
+    }
+
     const mergedAnalysis = {
       ...(existing?.analysis ?? {}),
       ...analysis,
       ...evidence.analysis,
       ...(evidence.analysis.evidenceComplete ? {} : EMPTY_EVIDENCE),
       ...(suggestedReviewer ? { suggestedReviewer } : {}),
+      ...(nativeFieldSync ? { nativeFieldSync } : {}),
       ...(mergedIncompleteNotices.length > 0
         ? { incompleteNotices: mergedIncompleteNotices }
         : {}),

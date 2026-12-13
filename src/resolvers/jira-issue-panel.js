@@ -98,6 +98,82 @@ async function getStoredOrPropertyRecord(issueKey, userId) {
   return { record, clockEvents };
 }
 
+const MAX_INLINE_IMAGE_BYTES = 512 * 1024;
+const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'image/svg+xml']);
+
+async function loadImageAttachments(attachments = [], userId) {
+  if (!userId || !Array.isArray(attachments) || attachments.length === 0) {
+    return [];
+  }
+  const nonSample = attachments.filter((att) => att?.filename && att.filename !== SAMPLE_DRAWING_FILENAME);
+  const results = [];
+  for (const att of nonSample.slice(0, 3)) {
+    const mime = String(att.mimeType ?? '').toLowerCase();
+    if (!INLINE_IMAGE_TYPES.has(mime)) {
+      results.push({
+        id: att.id,
+        filename: att.filename,
+        mimeType: att.mimeType ?? 'application/octet-stream',
+        dataUrl: null,
+        note: `Open "${att.filename}" in Jira Attachments (${att.mimeType ?? 'file'} cannot be previewed inline).`,
+      });
+      continue;
+    }
+    if (typeof att.size === 'number' && att.size > MAX_INLINE_IMAGE_BYTES) {
+      results.push({
+        id: att.id,
+        filename: att.filename,
+        mimeType: mime,
+        dataUrl: null,
+        note: `Open "${att.filename}" in Jira Attachments (exceeds 512 KB inline preview limit).`,
+      });
+      continue;
+    }
+    try {
+      const response = await api.asUser(userId).requestJira(
+        route`/rest/api/3/attachment/content/${att.id}`,
+      );
+      if (!response.ok) {
+        results.push({
+          id: att.id,
+          filename: att.filename,
+          mimeType: mime,
+          dataUrl: null,
+          note: `Could not load "${att.filename}" as current user (HTTP ${response.status}).`,
+        });
+        continue;
+      }
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.byteLength > MAX_INLINE_IMAGE_BYTES) {
+        results.push({
+          id: att.id,
+          filename: att.filename,
+          mimeType: mime,
+          dataUrl: null,
+          note: `Open "${att.filename}" in Jira Attachments (exceeds 512 KB inline preview limit).`,
+        });
+        continue;
+      }
+      results.push({
+        id: att.id,
+        filename: att.filename,
+        mimeType: mime,
+        dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
+        note: null,
+      });
+    } catch (error) {
+      results.push({
+        id: att.id,
+        filename: att.filename,
+        mimeType: mime,
+        dataUrl: null,
+        note: `Could not load "${att.filename}" (${error.message}).`,
+      });
+    }
+  }
+  return results;
+}
+
 resolver.define('getRfiPanelData', async (req) => {
   const issueKey = getIssueKey(req);
   const userId = req?.context?.accountId;
@@ -123,6 +199,7 @@ resolver.define('getRfiPanelData', async (req) => {
   if (clockSummary) {
     clockSummary.responseDays = start.details.responseDays;
   }
+  const imageAttachments = await loadImageAttachments(issue?.fields?.attachment ?? [], userId);
   return {
     issueKey,
     record,
@@ -133,6 +210,7 @@ resolver.define('getRfiPanelData', async (req) => {
           filename: drawingAttachment.filename,
         }
       : null,
+    imageAttachments,
     canApprove: Boolean(userId && assignedAccountId === userId),
     analysisState: record ? record.status : 'not_analyzed',
     note: record ? null : 'Not yet analyzed — run Analyze RFI.',
