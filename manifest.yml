@@ -227,6 +227,11 @@ resources:
       entry: jira-global-page.jsx
       entry-2: jira-issue-panel.jsx
 app:
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   rovo:
     tag: gridprf
     description: gridproof MCP tools for construction RFI verification, contract clocks, and review workflows.
