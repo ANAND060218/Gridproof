@@ -78,7 +78,7 @@ export function getUnverifiedDrawings(text, { nonDrawingPrefixes = ['RFI', 'CO',
   });
   return drawings.map((drawing) => ({
     drawing,
-    note: `Drawing ${drawing} values are reported in the RFI text only; Hold Point did not independently verify the drawing file.`,
+    note: `Drawing ${drawing} values are reported in the RFI text only; gridproof did not independently verify the drawing file.`,
   }));
 }
 

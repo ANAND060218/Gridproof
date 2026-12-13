@@ -238,7 +238,7 @@ const App = () => {
   if (!data) {
     return (
       <Stack space="space.200">
-        <Heading size="large">Hold Point RFI Desk</Heading>
+        <Heading size="large">gridproof RFI Desk</Heading>
         <Spinner size="medium" />
       </Stack>
     );
@@ -352,7 +352,7 @@ const App = () => {
       <Box xcss={globalHeaderStyle}>
         <Inline spread="space.between" alignBlock="center">
           <Stack space="space.050">
-            <Heading size="large">Hold Point RFI Desk</Heading>
+            <Heading size="large">gridproof RFI Desk</Heading>
             <Text>Verified construction RFI citations, contract clocks, and engineer sign-off.</Text>
           </Stack>
           <Button appearance="primary" isDisabled={busy} onClick={() => refresh().catch((e) => setError(e.message))}>

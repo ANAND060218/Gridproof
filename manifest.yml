@@ -8,18 +8,18 @@ modules:
       resolver:
         function: resolver
       render: native
-      title: Hold Point RFI Desk
+      title: gridproof RFI Desk
   jira:issuePanel:
     - key: jira-issue-panel
       resource: main-ui-kit/entry-2
       resolver:
         function: resolver-2
       render: native
-      title: Hold Point
+      title: gridproof
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   rovo:mcp:
     - key: rovo-mcp
-      name: Hold Point MCP
+      name: gridproof MCP
       tools:
         - search-rfis
         - get-rfi-context
@@ -30,10 +30,10 @@ modules:
         - check-ruling-freshness
   rovo:agent:
     - key: rfi-desk-agent
-      name: Hold Point RFI Desk
+      name: gridproof RFI Desk
       description: Construction RFI review assistant with verified spec citations and human sign-off gates.
       prompt: |
-        You are Hold Point RFI Desk, a construction RFI review assistant. Answer only from tool results and cite Jira RFI keys. If tool output says data may be incomplete or no verified draft exists, state that gap clearly and ask for the missing information. Never invent specification requirements, never claim a source was checked when it was not, and never claim to have sent or published an official answer. Every official reply requires approval by the assigned human reviewer.
+        You are gridproof RFI Desk, a construction RFI review assistant. Answer only from tool results and cite Jira RFI keys. If tool output says data may be incomplete or no verified draft exists, state that gap clearly and ask for the missing information. Never invent specification requirements, never claim a source was checked when it was not, and never claim to have sent or published an official answer. Every official reply requires approval by the assigned human reviewer.
       conversationStarters:
         - Which RFIs need clarification?
         - Show the current RFI log status.
@@ -82,7 +82,7 @@ modules:
       name: Get RFI context
       function: rfi-context-get
       actionVerb: GET
-      description: Retrieve the current user's accessible Jira issue details and Plumbline analysis, citations, and clock events.
+      description: Retrieve the current user's accessible Jira issue details and gridproof analysis, citations, and clock events.
       inputs:
         issueKey:
           title: Jira issue key
@@ -207,8 +207,8 @@ resources:
       entry-2: jira-issue-panel.jsx
 app:
   rovo:
-    tag: holdpnt
-    description: Hold Point MCP tools for construction RFI verification, contract clocks, and review workflows.
+    tag: gridprf
+    description: gridproof MCP tools for construction RFI verification, contract clocks, and review workflows.
     keywords:
       - construction
       - rfi

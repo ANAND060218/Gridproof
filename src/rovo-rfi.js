@@ -163,14 +163,14 @@ async function withTelemetry(toolName, fn) {
   try {
     const result = await fn();
     const durationMs = Date.now() - startedAt;
-    console.log(`[Plumbline MCP] ${toolName} completed in ${durationMs}ms`);
+    console.log(`[gridproof MCP] ${toolName} completed in ${durationMs}ms`);
     return result;
   } catch (error) {
     const durationMs = Date.now() - startedAt;
-    console.log(`[Plumbline MCP] ${toolName} failed in ${durationMs}ms: ${error.message}`);
+    console.log(`[gridproof MCP] ${toolName} failed in ${durationMs}ms: ${error.message}`);
     if (/401|403|consent|unauthorized|forbidden/i.test(error.message ?? '')) {
       throw new Error(
-        `Plumbline tool "${toolName}" requires user consent or Jira/Confluence access. Check Atlassian Administration -> Connected apps -> Plumbline -> Tools and re-authorize.`,
+        `gridproof tool "${toolName}" requires user consent or Jira/Confluence access. Check Atlassian Administration -> Connected apps -> gridproof -> Tools and re-authorize.`,
       );
     }
     throw error;
@@ -227,7 +227,7 @@ export async function draftRfiAnswer(payload = {}) {
         status: context.record?.status ?? 'not_analyzed',
         missingInformation: analysis?.missingInformation ?? [],
         note: context.note
-          ?? 'No verified draft is available. Plumbline will not invent or publish an answer without evidence and reviewer approval.',
+          ?? 'No verified draft is available. gridproof will not invent or publish an answer without evidence and reviewer approval.',
       };
     }
 

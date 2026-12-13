@@ -1,5 +1,5 @@
 {
-  "name": "hold-point",
+  "name": "gridproof",
   "private": true,
   "scripts": {
     "build": "forge build",

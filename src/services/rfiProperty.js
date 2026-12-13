@@ -18,7 +18,7 @@ export async function getRfiProperty(issueKey, userId) {
     return null;
   }
   if (!response.ok) {
-    throw await readError(response, `Reading Plumbline analysis for ${issueKey}`);
+    throw await readError(response, `Reading gridproof analysis for ${issueKey}`);
   }
 
   const property = await response.json();
@@ -38,7 +38,7 @@ export async function getRfiProperty(issueKey, userId) {
       valueKeys: rawValue && typeof rawValue === 'object' ? Object.keys(rawValue) : [],
       schemaVersionType: typeof value?.schemaVersion,
     };
-    throw new Error(`The Plumbline analysis property for ${issueKey} has an unsupported or invalid format: ${JSON.stringify(shape)}.`);
+    throw new Error(`The gridproof analysis property for ${issueKey} has an unsupported or invalid format: ${JSON.stringify(shape)}.`);
   }
   const analysis = { ...value.analysis };
   if (typeof analysis.status === 'string' && analysis.status !== value.status) {
@@ -71,7 +71,7 @@ export async function syncRfiProperty(issueKey, userId) {
   };
   const serializedValue = JSON.stringify(value);
   if (Buffer.byteLength(serializedValue, 'utf8') > MAX_PROPERTY_BYTES) {
-    throw new Error(`Plumbline analysis for ${issueKey} exceeds Jira's 32,768-byte issue-property limit.`);
+    throw new Error(`gridproof analysis for ${issueKey} exceeds Jira's 32,768-byte issue-property limit.`);
   }
 
   const response = await api.asUser(userId).requestJira(
@@ -83,7 +83,7 @@ export async function syncRfiProperty(issueKey, userId) {
     },
   );
   if (!response.ok) {
-    throw await readError(response, `Writing Plumbline analysis for ${issueKey}`);
+    throw await readError(response, `Writing gridproof analysis for ${issueKey}`);
   }
   return value;
 }

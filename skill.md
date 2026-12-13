@@ -1,6 +1,6 @@
-# Hold Point Rovo & MCP Skill
+# gridproof Rovo & MCP Skill
 
-Hold Point exposes four read-only, permission-filtered tools through **Rovo** (`rovo:agent`) and **Atlassian MCP** (`rovo:mcp`):
+gridproof exposes four read-only, permission-filtered tools through **Rovo** (`rovo:agent`) and **Atlassian MCP** (`rovo:mcp`):
 
 | Tool Key | Purpose | Inputs |
 |---|---|---|
@@ -20,8 +20,8 @@ Hold Point exposes four read-only, permission-filtered tools through **Rovo** (`
 - "Show the verified draft and citations for CLSD-17 without publishing anything."
 
 ## Admin Enablement (External MCP Clients)
-1. Open **Atlassian Administration** > **Apps** > **Sites** > your site > **Connected apps** > **Plumbline** > **Tools**.
-2. Enable external MCP tool access for the Plumbline tools.
+1. Open **Atlassian Administration** > **Apps** > **Sites** > your site > **Connected apps** > **gridproof** > **Tools**.
+2. Enable external MCP tool access for the gridproof tools.
 3. Add the MCP server URL in your client (Claude Desktop, Cursor, or VS Code Copilot):
    `https://mcp.atlassian.com/forge/d2247687-40a4-4e48-aed6-b73d2453d374`
 4. Complete the Atlassian OAuth consent prompt when connecting.

@@ -1,6 +1,6 @@
-# Hold Point
+# gridproof
 
-Hold Point is a Jira/Confluence Forge app for construction RFI workflows: every sentence of a draft answer is verified against a cited spec version, a named engineer approves, and the contract clock keeps time.
+gridproof is a Jira/Confluence Forge app for construction RFI workflows: every sentence of a draft answer is verified against a cited spec version, a named engineer approves, and the contract clock keeps time.
 
 ## Current development status
 
@@ -23,7 +23,7 @@ The loader uses the current user's first accessible service-desk Jira project (o
 accessible project) and first accessible Confluence space. It creates a fictional
 specification page, answered sample RFIs, an approved change order, and an open RFI
 with intentionally missing location details. It records the created issue keys and page
-ID so removal only targets resources created by Plumbline.
+ID so removal only targets resources created by gridproof.
 
 The app's first use of Forge SQL requires the SQL module to be enabled and its schema
 migrations to complete. Adding SQL and the Jira/Confluence scopes requires an app
@@ -33,7 +33,7 @@ major-version upgrade and installation consent.
 
 The issue panel can queue analysis for an RFI, hold it when location or drawing details
 are missing, and accept a clarification before retrying evidence retrieval. For complete
-RFIs, Plumbline reads an accessible Confluence specification page, pins the citation to
+RFIs, gridproof reads an accessible Confluence specification page, pins the citation to
 the page version, and only considers a completed/approved Jira change order when its
 stated Grid matches the RFI location. Numeric and section references are verified before
 a draft is shown for human review. Only the assigned reviewer can approve and publish an

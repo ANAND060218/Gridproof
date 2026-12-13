@@ -1,10 +1,10 @@
 import api, { route } from '@forge/api';
 
-export const SAMPLE_DRAWING_FILENAME = 'holdpoint-s204-slab-section.svg';
+export const SAMPLE_DRAWING_FILENAME = 'gridproof-s204-slab-section.svg';
 
 export const SAMPLE_DRAWING_SVG = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="title description">
-  <title id="title">Hold Point S-204 Isometric 3D Slab Section</title>
+  <title id="title">gridproof S-204 Isometric 3D Slab Section</title>
   <desc id="description">Isometric 3D structural concrete slab cutaway showing the 200 mm drawing callout at Level 3 Grid B4. Schematic reference, not a construction drawing.</desc>
   <defs>
     <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
@@ -33,7 +33,7 @@ export const SAMPLE_DRAWING_SVG = `
 
   <!-- Header -->
   <rect x="36" y="28" width="888" height="62" rx="8" fill="#131C38" stroke="#38BDF8" stroke-opacity="0.35"/>
-  <text x="56" y="56" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">HOLD POINT — S-204 STRUCTURAL SLAB CUTAWAY (3D ISOMETRIC)</text>
+  <text x="56" y="56" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">GRIDPROOF — S-204 STRUCTURAL SLAB CUTAWAY (3D ISOMETRIC)</text>
   <text x="56" y="77" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#94A3B8">Level 3 Server Room | Grid B4 | Schematic reference, not a construction drawing</text>
   <rect x="760" y="42" width="144" height="32" rx="16" fill="#0284C7"/>
   <text x="832" y="63" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">GRID B4 • LVL 3</text>

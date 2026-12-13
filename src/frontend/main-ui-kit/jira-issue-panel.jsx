@@ -220,7 +220,7 @@ const App = () => {
     <Stack space="space.200">
       <Box xcss={headerBoxStyle}>
         <Inline space="space.100" alignBlock="center" spread="space-between">
-          <Heading size="medium">Hold Point — RFI Sign-Off Desk</Heading>
+          <Heading size="medium">gridproof — RFI Sign-Off Desk</Heading>
           {status ? (
             <Lozenge appearance={STATUS_APPEARANCE[status] ?? 'default'}>
               {STATUS_LABEL[status] ?? status}

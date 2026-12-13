@@ -140,7 +140,7 @@ describe('Jira issue panel resolver identity', () => {
       fields: {
         assignee: { accountId: 'reviewer-1' },
         attachment: [{
-          filename: 'holdpoint-s204-slab-section.svg',
+          filename: 'gridproof-s204-slab-section.svg',
         }],
       },
     });
@@ -160,7 +160,7 @@ describe('Jira issue panel resolver identity', () => {
       ['assignee', 'attachment'],
       'reviewer-1',
     );
-    expect(data.drawingPreview).toEqual({ filename: 'holdpoint-s204-slab-section.svg' });
+    expect(data.drawingPreview).toEqual({ filename: 'gridproof-s204-slab-section.svg' });
     expect(data.clockSummary.responseDays).toBe(5);
   });
 

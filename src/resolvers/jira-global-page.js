@@ -44,7 +44,7 @@ async function checkJiraAdmin(userId) {
 async function requireJiraAdmin(userId) {
   const isAdmin = await checkJiraAdmin(userId);
   if (!isAdmin) {
-    throw new Error('Jira administrator permission is required to modify Hold Point settings or sample data.');
+    throw new Error('Jira administrator permission is required to modify gridproof settings or sample data.');
   }
 }
 
@@ -101,7 +101,7 @@ function getBallInCourt(status, issue, analysis) {
   if (status === 'replied' || status === 'approved') {
     return 'Closed';
   }
-  return 'Hold Point Desk';
+  return 'gridproof Desk';
 }
 
 function buildClockSummary(clockEvents) {

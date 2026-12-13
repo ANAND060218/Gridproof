@@ -19,7 +19,7 @@ import { uploadSampleDrawing } from './sampleDrawing';
 
 // Keep internal sample label stable so Remove Sample cleans up existing seeded resources.
 const SAMPLE_LABEL = 'plumbline-sample';
-const SAMPLE_SPEC_TITLE = 'Hold Point Sample Spec Book';
+const SAMPLE_SPEC_TITLE = 'gridproof Sample Spec Book';
 
 const HISTORICAL_RFIS = [
   ['Answered RFI-01: Concrete curing protection', 'Approved answer: Maintain moist curing for seven days unless the approved mix submittal requires longer.'],
@@ -419,7 +419,7 @@ export async function loadSampleProject({
   await ensureRfiSchema();
   const existing = await listSeedResources();
   if (existing.length > 0) {
-    throw new Error('A Plumbline sample is already loaded. Remove it before loading another sample.');
+    throw new Error('A gridproof sample is already loaded. Remove it before loading another sample.');
   }
 
   const created = [];

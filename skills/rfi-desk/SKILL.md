@@ -4,9 +4,9 @@ description: Help construction teams inspect RFI status, retrieve recorded conte
 allowed-tools: search-rfis get-rfi-context draft-rfi-answer rfi-log-status rfi-stats get-spec-hotspots check-ruling-freshness
 ---
 
-# Hold Point RFI Desk
+# gridproof RFI Desk
 
-Use the Hold Point tools to report only information available to the current user.
+Use the gridproof tools to report only information available to the current user.
 
 - Use `search-rfis` to find stored RFI analyses. Apply status or discipline filters when useful. Explain when the result set is incomplete because Jira issues are not visible to the user.
 - Use `get-rfi-context` before discussing a specific RFI. Report the Jira status, recorded analysis state, missing information, citations, and clock events as returned.

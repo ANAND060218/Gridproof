@@ -73,7 +73,7 @@ export async function draftWithLlmOrFallback({
     : canUseLlmToday(dailyCap);
 
   if (!llmEnabled || !llmClient || !allowedByCap) {
-    console.log(`[Hold Point LLM] ${issueKey}: using deterministic extractive draft (LLM disabled, client missing, or daily cap reached).`);
+    console.log(`[gridproof LLM] ${issueKey}: using deterministic extractive draft (LLM disabled, client missing, or daily cap reached).`);
     return {
       draft: deterministicDraft,
       draftMode: 'extractive-fallback',
@@ -103,7 +103,7 @@ export async function draftWithLlmOrFallback({
         } else {
           memoryUsage.count += 1;
         }
-        console.log(`[Hold Point LLM] ${issueKey}: model=${response?.model ?? 'sonnet'} inputTokens=${inputTokens} outputTokens=${outputTokens}`);
+        console.log(`[gridproof LLM] ${issueKey}: model=${response?.model ?? 'sonnet'} inputTokens=${inputTokens} outputTokens=${outputTokens}`);
         return {
           draft: composed,
           draftMode: 'llm-cited',
@@ -113,7 +113,7 @@ export async function draftWithLlmOrFallback({
         };
       }
     } catch (error) {
-      console.log(`[Hold Point LLM] ${issueKey} attempt ${attempt + 1} failed: ${error.message}`);
+      console.log(`[gridproof LLM] ${issueKey} attempt ${attempt + 1} failed: ${error.message}`);
     }
   }
 

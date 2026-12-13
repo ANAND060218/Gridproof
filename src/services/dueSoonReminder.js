@@ -49,7 +49,7 @@ export async function runDueSoonReminders({ now = new Date() } = {}) {
 
     const reviewer = record.analysis?.assignedReviewer ?? record.analysis?.suggestedReviewer ?? null;
     const content = [
-      { type: 'text', text: `Hold Point Reminder: This RFI is due on ${clockSummary.deadlineDate} (within 1 business day). ` },
+      { type: 'text', text: `gridproof Reminder: This RFI is due on ${clockSummary.deadlineDate} (within 1 business day). ` },
       ...(reviewer?.accountId
         ? [{ type: 'mention', attrs: { id: reviewer.accountId, text: `@${reviewer.displayName ?? 'Reviewer'}` } }]
         : [{ type: 'text', text: 'Please review and publish an official reply.' }]),

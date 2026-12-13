@@ -39,12 +39,12 @@ export async function syncNativeJiraFields(issueKey, { deadlineDate = null, urge
     );
     if (!response.ok) {
       const details = await response.text();
-      console.warn(`[Hold Point JiraSync] Updating native fields on ${issueKey} returned HTTP ${response.status}: ${details}`);
+      console.warn(`[gridproof JiraSync] Updating native fields on ${issueKey} returned HTTP ${response.status}: ${details}`);
       return { synced: false, status: response.status, error: details || `HTTP ${response.status}` };
     }
     return { synced: true, fields };
   } catch (error) {
-    console.warn(`[Hold Point JiraSync] Updating native fields on ${issueKey} failed: ${error.message}`);
+    console.warn(`[gridproof JiraSync] Updating native fields on ${issueKey} failed: ${error.message}`);
     return { synced: false, error: error.message };
   }
 }

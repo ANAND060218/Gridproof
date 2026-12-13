@@ -1,4 +1,4 @@
-# Plumbline — Devpost Write-up Notes (Measured Facts Only)
+# gridproof — Devpost Write-up Notes (Measured Facts Only)
 
 ## Forge Modules Used
 - `sql` (`mysql`): Stores `rfi_records`, `citations`, `clock_events`, `approved_clarifications`, `approved_rulings`, `seeded_resources`, `app_settings`, and `spec_chunks`.

@@ -215,7 +215,7 @@ async function findSpecPages({ pageId, projectKey, projectName, config, userId }
   }
   return {
     pages: [],
-    note: `No accessible Confluence specification page was found (searched titles: ${titles.join(', ')}). Configure your Confluence spec space or page in Hold Point Settings; results may be incomplete.`,
+    note: `No accessible Confluence specification page was found (searched titles: ${titles.join(', ')}). Configure your Confluence spec space or page in gridproof Settings; results may be incomplete.`,
   };
 }
 

@@ -1,6 +1,6 @@
-# Plumbline Architecture
+# gridproof Architecture
 
-Plumbline runs entirely on **Atlassian Forge** (`nodejs24.x`, `Runs on Atlassian` eligible) with zero external servers or third-party APIs.
+gridproof runs entirely on **Atlassian Forge** (`nodejs24.x`, `Runs on Atlassian` eligible) with zero external servers or third-party APIs.
 
 ## Manifest Modules
 - **`sql` (`main`, MySQL)**: `rfi_records`, `citations`, `clock_events`, `approved_clarifications`, `approved_rulings`, `seeded_resources`, `app_settings`, `spec_chunks`.

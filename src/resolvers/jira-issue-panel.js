@@ -56,12 +56,12 @@ async function findPublishComment(issueKey, publishId, kind, accountId) {
     );
     if (!response.ok) {
       const details = await response.text();
-      throw new Error(`Checking for an existing Plumbline ${kind} comment on ${issueKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+      throw new Error(`Checking for an existing gridproof ${kind} comment on ${issueKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
     }
 
     const result = await response.json();
     if (!Array.isArray(result.comments) || !Number.isInteger(result.total)) {
-      throw new Error(`Checking for an existing Plumbline ${kind} comment on ${issueKey} returned an unexpected response.`);
+      throw new Error(`Checking for an existing gridproof ${kind} comment on ${issueKey} returned an unexpected response.`);
     }
     const match = result.comments.find((comment) =>
       comment.properties?.some((property) =>
@@ -78,7 +78,7 @@ async function findPublishComment(issueKey, publishId, kind, accountId) {
       return null;
     }
   }
-  throw new Error(`Could not safely reconcile the Plumbline ${kind} comment on ${issueKey}; more than ${pageSize * maxPages} comments may need checking.`);
+  throw new Error(`Could not safely reconcile the gridproof ${kind} comment on ${issueKey}; more than ${pageSize * maxPages} comments may need checking.`);
 }
 
 async function getStoredOrPropertyRecord(issueKey, userId) {
@@ -478,7 +478,7 @@ resolver.define('approveAndPublishRfi', async (req) => {
 
   const citations = record.analysis?.verifiedCitations ?? [];
   const auditLines = [
-    `Hold Point Audit Record — Approved by ${accountId} (${replyMode})`,
+    `gridproof Audit Record — Approved by ${accountId} (${replyMode})`,
     record.analysis?.governingSource ? `Governing source: ${record.analysis.governingSource}` : null,
     record.analysis?.precedenceReason ? `Precedence: ${record.analysis.precedenceReason}` : null,
     citations.length
