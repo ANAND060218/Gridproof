@@ -8,6 +8,7 @@ import ForgeReconciler, {
   EmptyState,
   Heading,
   Inline,
+  Label,
   Link,
   Lozenge,
   SectionMessage,
@@ -469,12 +470,16 @@ const App = () => {
                   ) : null}
                 </ButtonGroup>
                 {auditCsv ? (
-                  <TextArea
-                    label="Audit CSV (copyable)"
-                    value={auditCsv}
-                    minimumRows={6}
-                    onChange={() => {}}
-                  />
+                  <Stack space="space.050">
+                    <Label labelFor="audit-csv-output">Audit CSV (copyable — Forge UI Kit does not support direct file downloads)</Label>
+                    <TextArea
+                      id="audit-csv-output"
+                      label="Audit CSV (copyable)"
+                      value={auditCsv}
+                      minimumRows={6}
+                      onChange={() => {}}
+                    />
+                  </Stack>
                 ) : null}
               </Stack>
             ) : (
@@ -523,38 +528,58 @@ const App = () => {
                 <Text>Read-only view: Jira administrator permission is required to save settings, index specs, or load/remove sample data.</Text>
               </SectionMessage>
             ) : null}
-            <Select
-              label="Step 1: Target Jira Project"
-              value={projectOptions.find((option) => option.value === targetProjectKey) ?? projectOptions[0]}
-              options={projectOptions}
-              onChange={(option) => setTargetProjectKey(option?.value ?? '')}
-            />
-            <Textfield
-              label="Step 1b: RFI Issue Type Names (comma-separated)"
-              value={rfiIssueTypesText}
-              onChange={(event) => setRfiIssueTypesText(event.target.value)}
-            />
-            <Select
-              label="Step 2: Target Confluence Spec Space"
-              value={spaceOptions.find((option) => option.value === targetSpaceId) ?? spaceOptions[0]}
-              options={spaceOptions}
-              onChange={(option) => setTargetSpaceId(option?.value ?? '')}
-            />
-            <Select
-              label="Step 3: Official Reply Mode"
-              value={{ label: replyMode, value: replyMode }}
-              options={[
-                { label: 'auto (JSM public comment or Jira comment)', value: 'auto' },
-                { label: 'jsm_public', value: 'jsm_public' },
-                { label: 'jira_comment', value: 'jira_comment' },
-              ]}
-              onChange={(option) => setReplyMode(option?.value ?? 'auto')}
-            />
-            <Textfield
-              label="Step 3b: Default Contract Response Window (business days)"
-              value={responseDays}
-              onChange={(event) => setResponseDays(event.target.value)}
-            />
+            <Stack space="space.050">
+              <Label labelFor="target-jira-project">Step 1: Target Jira Project</Label>
+              <Select
+                id="target-jira-project"
+                label="Step 1: Target Jira Project"
+                value={projectOptions.find((option) => option.value === targetProjectKey) ?? projectOptions[0]}
+                options={projectOptions}
+                onChange={(option) => setTargetProjectKey(option?.value ?? '')}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="rfi-issue-types">Step 1b: RFI Issue Type Names (comma-separated)</Label>
+              <Textfield
+                id="rfi-issue-types"
+                label="Step 1b: RFI Issue Type Names (comma-separated)"
+                value={rfiIssueTypesText}
+                onChange={(event) => setRfiIssueTypesText(event.target.value)}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="target-spec-space">Step 2: Target Confluence Spec Space</Label>
+              <Select
+                id="target-spec-space"
+                label="Step 2: Target Confluence Spec Space"
+                value={spaceOptions.find((option) => option.value === targetSpaceId) ?? spaceOptions[0]}
+                options={spaceOptions}
+                onChange={(option) => setTargetSpaceId(option?.value ?? '')}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="official-reply-mode">Step 3: Official Reply Mode</Label>
+              <Select
+                id="official-reply-mode"
+                label="Step 3: Official Reply Mode"
+                value={{ label: replyMode, value: replyMode }}
+                options={[
+                  { label: 'auto (JSM public comment or Jira comment)', value: 'auto' },
+                  { label: 'jsm_public', value: 'jsm_public' },
+                  { label: 'jira_comment', value: 'jira_comment' },
+                ]}
+                onChange={(option) => setReplyMode(option?.value ?? 'auto')}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="contract-response-days">Step 3b: Default Contract Response Window (business days)</Label>
+              <Textfield
+                id="contract-response-days"
+                label="Step 3b: Default Contract Response Window (business days)"
+                value={responseDays}
+                onChange={(event) => setResponseDays(event.target.value)}
+              />
+            </Stack>
             <ButtonGroup>
               {data.isAdmin !== false ? (
                 <Button appearance="primary" isDisabled={busy} onClick={handleSaveSettings}>
