@@ -12,6 +12,8 @@ import {
 import { normalizeConfig } from './services/configService';
 import { normalizeClockEvents, summarizeContractClock } from './services/contractClock';
 import { getRfiProperty } from './services/rfiProperty';
+import { enqueueIssueAnalysis } from './services/rfiAnalysisQueue';
+import { isRfiIssue } from './services/rfiAnalysisEngine';
 
 const MAX_RESULTS = 10;
 const MAX_SEARCH_CANDIDATES = 25;
@@ -355,6 +357,65 @@ export async function checkRulingFreshness(payload = {}) {
       note: staleCount > 0
         ? `${staleCount} similar approved ruling(s) cite an older specification version; review before reusing.`
         : 'No stale ruling conflicts detected for this RFI.',
+    };
+  });
+}
+
+export async function analyzeRfi(payload = {}, context = {}) {
+  return withTelemetry('analyze-rfi', async () => {
+    const { issueKey, force = false } = payload;
+    if (typeof issueKey !== 'string' || !/^[A-Z][A-Z0-9_]{1,14}-\d+$/i.test(issueKey)) {
+      throw new Error('Provide a valid Jira issue key, such as CLSD-102.');
+    }
+
+    await ensureRfiSchema();
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}?fields=summary,description,issuetype,project,labels`,
+    );
+    if (response.status === 403 || response.status === 404) {
+      throw new Error(`You cannot access Jira issue ${issueKey}; analysis was not queued.`);
+    }
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(`Reading Jira issue ${issueKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+    }
+
+    const issue = await response.json();
+    let rawSettings = {};
+    if (typeof getAppSettings === 'function') {
+      try {
+        rawSettings = (await getAppSettings()) ?? {};
+      } catch {
+        rawSettings = {};
+      }
+    }
+    const config = normalizeConfig(rawSettings);
+    if (!isRfiIssue(issue, config)) {
+      throw new Error(`Issue ${issueKey} does not match the configured RFI issue type, label, or summary rules.`);
+    }
+
+    const userId = context?.principal?.accountId ?? context?.accountId;
+    if (!userId) {
+      const meResponse = await api.asUser().requestJira(route`/rest/api/3/myself`);
+      if (!meResponse.ok) {
+        throw new Error('Could not determine the signed-in user identity to queue RFI analysis.');
+      }
+      const me = await meResponse.json();
+      const result = await enqueueIssueAnalysis(issueKey, { force: Boolean(force), userId: me.accountId });
+      return {
+        ...result,
+        note: result.queued
+          ? 'Analysis queued as current user. Only the assigned human reviewer can approve and publish an official reply in Jira.'
+          : `Analysis is already ${result.status}.`,
+      };
+    }
+
+    const result = await enqueueIssueAnalysis(issueKey, { force: Boolean(force), userId });
+    return {
+      ...result,
+      note: result.queued
+        ? 'Analysis queued as current user. Only the assigned human reviewer can approve and publish an official reply in Jira.'
+        : `Analysis is already ${result.status}.`,
     };
   });
 }

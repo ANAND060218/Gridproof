@@ -7,7 +7,8 @@ gridproof exposes four read-only, permission-filtered tools through **Rovo** (`r
 | `search-rfis` | Search stored RFI analyses visible to the signed-in user | `status` (optional), `discipline` (optional) |
 | `get-rfi-context` | Get Jira details, analysis, verified citations, and contract clock events | `issueKey` (required, e.g. `CLSD-17`) |
 | `draft-rfi-answer` | Return an existing verified draft ready for human review (never generates or publishes) | `issueKey` (required) |
-| `rfi-log-status` | Summarize status counts and overdue contract clocks across visible RFIs | none |
+| `check-ruling-freshness` | Check whether similar approved rulings cite an older spec version | `issueKey` (required) |
+| `analyze-rfi` | Queue background evidence retrieval and reviewer routing (never approves or publishes) | `issueKey` (required), `force` (optional) |
 
 ## Rules
 - Answer only from returned tool data and cite Jira RFI keys.

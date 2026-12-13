@@ -28,6 +28,7 @@ modules:
         - rfi-stats
         - get-spec-hotspots
         - check-ruling-freshness
+        - analyze-rfi
   rovo:agent:
     - key: rfi-desk-agent
       name: gridproof RFI Desk
@@ -46,6 +47,7 @@ modules:
         - rfi-stats
         - get-spec-hotspots
         - check-ruling-freshness
+        - analyze-rfi
       skills:
         - rfi-desk-skill
   rovo:skill:
@@ -61,6 +63,7 @@ modules:
           - rfi-stats
           - get-spec-hotspots
           - check-ruling-freshness
+          - analyze-rfi
   action:
     - key: search-rfis
       name: Search RFIs
@@ -132,6 +135,22 @@ modules:
           type: string
           required: true
           description: The RFI issue key, for example CLSD-62
+    - key: analyze-rfi
+      name: Queue RFI analysis
+      function: analyze-rfi-fn
+      actionVerb: CREATE
+      description: Queue background evidence retrieval, citation verification, and reviewer routing for a Jira RFI without approving or publishing any reply.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The RFI issue key, for example CLSD-102
+        force:
+          title: Force re-analysis
+          type: boolean
+          required: false
+          description: Optional boolean to re-run evidence retrieval if not already replied
   function:
     - key: resolver
       handler: jira-global-page.handler
@@ -151,6 +170,8 @@ modules:
       handler: rovo-rfi.getSpecHotspots
     - key: ruling-freshness-fn
       handler: rovo-rfi.checkRulingFreshness
+    - key: analyze-rfi-fn
+      handler: rovo-rfi.analyzeRfi
     - key: schema-enqueue
       handler: sql/migration.enqueueMigration
     - key: run-schema-migration

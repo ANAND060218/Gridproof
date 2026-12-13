@@ -22,10 +22,15 @@ jest.mock('../services/rfiProperty', () => ({
   getRfiProperty: jest.fn(),
 }));
 
+jest.mock('../services/rfiAnalysisQueue', () => ({
+  enqueueIssueAnalysis: jest.fn(),
+}));
+
 import api from '@forge/api';
 import { getRfiRecord, listCitations, listClockEvents, listRfiRecords } from '../services/rfiStore';
 import { getRfiProperty } from '../services/rfiProperty';
-import { draftRfiAnswer, getRfiContext, searchRfis } from '../rovo-rfi';
+import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
+import { analyzeRfi, draftRfiAnswer, getRfiContext, searchRfis } from '../rovo-rfi';
 
 describe('draftRfiAnswer', () => {
   const requestJira = jest.fn();
@@ -155,5 +160,28 @@ describe('draftRfiAnswer', () => {
         discipline: 'structural',
       }),
     ]);
+  });
+
+  it('queues RFI analysis safely via analyzeRfi without approving or publishing', async () => {
+    requestJira.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        key: 'CLSD-102',
+        fields: {
+          summary: '[RFI-7] Slab thickness',
+          issuetype: { name: 'Task' },
+          project: { key: 'CLSD' },
+          labels: ['plumbline-sample'],
+        },
+      }),
+    });
+    enqueueIssueAnalysis.mockResolvedValueOnce({ queued: true, issueKey: 'CLSD-102', jobId: 'job-1' });
+
+    const result = await analyzeRfi({ issueKey: 'CLSD-102' }, { accountId: 'user-1' });
+
+    expect(enqueueIssueAnalysis).toHaveBeenCalledWith('CLSD-102', { force: false, userId: 'user-1' });
+    expect(result).toMatchObject({ queued: true, issueKey: 'CLSD-102', jobId: 'job-1' });
+    expect(result.note).toContain('Only the assigned human reviewer can approve and publish');
   });
 });
