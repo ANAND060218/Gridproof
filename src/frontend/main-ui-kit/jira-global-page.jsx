@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
+  Box,
   Button,
   ButtonGroup,
   BarChart,
@@ -20,8 +21,18 @@ import ForgeReconciler, {
   Text,
   TextArea,
   Textfield,
+  xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+
+const globalHeaderStyle = xcss({
+  backgroundColor: 'color.background.accent.blue.subtlest',
+  borderColor: 'color.border.accent.blue',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.200',
+});
 
 const STATUS_APPEARANCE = {
   awaiting_clarification: 'moved',
@@ -338,12 +349,17 @@ const App = () => {
 
   return (
     <Stack space="space.250">
-      <Inline spread="space.between" alignBlock="center">
-        <Heading size="large">Hold Point RFI Desk</Heading>
-        <Button isDisabled={busy} onClick={() => refresh().catch((e) => setError(e.message))}>
-          Refresh Log
-        </Button>
-      </Inline>
+      <Box xcss={globalHeaderStyle}>
+        <Inline spread="space.between" alignBlock="center">
+          <Stack space="space.050">
+            <Heading size="large">Hold Point RFI Desk</Heading>
+            <Text>Verified construction RFI citations, contract clocks, and engineer sign-off.</Text>
+          </Stack>
+          <Button appearance="primary" isDisabled={busy} onClick={() => refresh().catch((e) => setError(e.message))}>
+            Refresh Log
+          </Button>
+        </Inline>
+      </Box>
 
       {error ? <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage> : null}
       {result ? <SectionMessage appearance="success"><Text>{result}</Text></SectionMessage> : null}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
+  Box,
   Button,
   ButtonGroup,
   DynamicTable,
@@ -16,9 +17,28 @@ import ForgeReconciler, {
   Text,
   TextArea,
   Textfield,
+  xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import sampleDrawing from './s204-slab-schematic.svg';
+
+const headerBoxStyle = xcss({
+  backgroundColor: 'color.background.accent.blue.subtlest',
+  borderColor: 'color.border.accent.blue',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.150',
+});
+
+const reviewCardStyle = xcss({
+  backgroundColor: 'color.background.accent.teal.subtlest',
+  borderColor: 'color.border.accent.teal',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.200',
+});
 
 const STATUS_APPEARANCE = {
   awaiting_clarification: 'moved',
@@ -197,14 +217,16 @@ const App = () => {
 
   return (
     <Stack space="space.200">
-      <Inline space="space.100" alignBlock="center" spread="space-between">
-        <Heading size="medium">Hold Point</Heading>
-        {status ? (
-          <Lozenge appearance={STATUS_APPEARANCE[status] ?? 'default'}>
-            {STATUS_LABEL[status] ?? status}
-          </Lozenge>
-        ) : null}
-      </Inline>
+      <Box xcss={headerBoxStyle}>
+        <Inline space="space.100" alignBlock="center" spread="space-between">
+          <Heading size="medium">Hold Point — RFI Sign-Off Desk</Heading>
+          {status ? (
+            <Lozenge appearance={STATUS_APPEARANCE[status] ?? 'default'}>
+              {STATUS_LABEL[status] ?? status}
+            </Lozenge>
+          ) : null}
+        </Inline>
+      </Box>
 
       {!data ? <Spinner size="small" /> : null}
       {error ? <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage> : null}
@@ -258,14 +280,14 @@ const App = () => {
           ) : null}
 
           {data.drawingPreview ? (
-            <SectionMessage appearance="information" title="Illustrative Drawing S-204 Preview">
+            <SectionMessage appearance="information" title="3D Structural Detail S-204 — Grid B4 Cutaway">
               <Stack space="space.050">
                 <Image
                   src={sampleDrawing}
-                  alt="Illustrative, not-for-construction Level 3 slab section with a 200 millimeter callout"
+                  alt="Isometric 3D Level 3 slab cutaway showing 200 mm drawing callout vs 225 mm spec and 250 mm CO-04"
                   width="100%"
                 />
-                <Text>{data.drawingPreview.filename} — illustrative sample, not approved construction evidence.</Text>
+                <Text>{data.drawingPreview.filename} — 3D structural cutaway reference (schematic, not for construction).</Text>
               </Stack>
             </SectionMessage>
           ) : null}
@@ -520,26 +542,29 @@ const App = () => {
           ) : null}
 
           {(awaitingReview || publishing) && (analysis?.draft || analysis?.pendingOfficialReply) ? (
-            <Stack space="space.100">
-              <Heading size="small">Human Review & Official Reply</Heading>
-              <TextArea
-                label={publishing ? 'Saved official reply (resume publishing)' : 'Verified draft (edit before publishing)'}
-                value={draftEdit}
-                isDisabled={publishing}
-                onChange={(event) => setDraftEdit(event.target.value)}
-                minimumRows={4}
-              />
-              <Button
-                appearance="primary"
-                isDisabled={busy || !draftEdit.trim() || data?.canApprove !== true}
-                onClick={handleApproveAndPublish}
-              >
-                {busy ? 'Publishing...' : publishing ? 'Resume Publish' : 'Approve & Publish Official Reply'}
-              </Button>
-              {data?.canApprove !== true ? (
-                <Text>Only the assigned reviewer can publish this official reply.</Text>
-              ) : null}
-            </Stack>
+            <Box xcss={reviewCardStyle}>
+              <Stack space="space.100">
+                <Heading size="small">Human Review & Official Reply</Heading>
+                <Text>Auto-filled from verified citations. Edit if needed, then approve & publish.</Text>
+                <TextArea
+                  label={publishing ? 'Saved official reply (resume publishing)' : 'Verified draft (edit before publishing)'}
+                  value={draftEdit}
+                  isDisabled={publishing}
+                  onChange={(event) => setDraftEdit(event.target.value)}
+                  minimumRows={4}
+                />
+                <Button
+                  appearance="primary"
+                  isDisabled={busy || !draftEdit.trim() || data?.canApprove !== true}
+                  onClick={handleApproveAndPublish}
+                >
+                  {busy ? 'Publishing...' : publishing ? 'Resume Publish' : 'Approve & Publish Official Reply'}
+                </Button>
+                {data?.canApprove !== true ? (
+                  <Text>Only the assigned reviewer can publish this official reply.</Text>
+                ) : null}
+              </Stack>
+            </Box>
           ) : null}
 
           {isReplied && analysis?.officialReply ? (
