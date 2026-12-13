@@ -2,14 +2,15 @@ import { toPlainText } from './adfText';
 
 export function isRfiIssue(issue, config = null) {
   const fields = issue?.fields ?? {};
+  const labels = fields.labels ?? issue?.labels ?? [];
+  const isSample = labels.some((label) => typeof label === 'string' && label.toLowerCase() === 'plumbline-sample');
   const projectKey = (fields.project?.key ?? issue?.projectKey ?? '').toLowerCase();
   const configuredProjects = config?.rfiProjects?.map((key) => key.toLowerCase()) ?? [];
-  if (configuredProjects.length > 0 && !configuredProjects.includes(projectKey)) {
+  if (!isSample && configuredProjects.length > 0 && !configuredProjects.includes(projectKey)) {
     return false;
   }
   const issueType = fields.issuetype?.name ?? issue?.issueType?.name ?? '';
   const summary = fields.summary ?? issue?.summary ?? '';
-  const labels = fields.labels ?? issue?.labels ?? [];
   const configuredTypes = config?.rfiIssueTypes?.map((t) => t.toLowerCase()) ?? [];
   const configuredLabel = config?.rfiLabel?.toLowerCase();
 

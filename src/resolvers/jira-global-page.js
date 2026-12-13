@@ -78,6 +78,11 @@ function settingsForAccessibleTargets(settings, targets, targetsAvailable) {
   if (config.targetProjectKey && !targets.projects.some((project) => project.key === config.targetProjectKey)) {
     config.targetProjectKey = null;
   }
+  if (Array.isArray(config.rfiProjects) && config.rfiProjects.length > 0) {
+    config.rfiProjects = config.rfiProjects.filter((key) =>
+      targets.projects.some((project) => project.key === key),
+    );
+  }
   if (config.targetSpaceId && !targets.spaces.some((space) => String(space.id) === String(config.targetSpaceId))) {
     config.targetSpaceId = null;
   }

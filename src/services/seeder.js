@@ -593,6 +593,16 @@ export async function loadSampleProject({
     });
     await syncRfiProperty(testRfi.key);
 
+    const existingSettings = await getAppSettings().catch(() => ({}));
+    await saveAppSettings({
+      ...existingSettings,
+      targetProjectKey: project.key,
+      targetSpaceId: space.id,
+      rfiProjects: [project.key],
+      specSpaces: [space.id],
+      specPageIds: [specPage.id],
+    });
+
     return {
       projectKey: project.key,
       projectName: project.name,
