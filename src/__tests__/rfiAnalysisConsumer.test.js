@@ -1,6 +1,7 @@
 jest.mock('../services/rfiStore', () => ({
   deleteRfiCitations: jest.fn(),
   ensureRfiSchema: jest.fn(),
+  getAppSettings: jest.fn(),
   getRfiRecord: jest.fn(),
   listClockEvents: jest.fn(),
   saveClockEvent: jest.fn(),
@@ -29,23 +30,30 @@ jest.mock('../services/rfiProperty', () => ({
   syncRfiProperty: jest.fn(),
 }));
 
-import { getRfiRecord, listClockEvents, saveRfiAnalysis } from '../services/rfiStore';
+jest.mock('../services/reviewerRouter', () => ({
+  suggestReviewer: jest.fn(),
+}));
+
+import { getAppSettings, getRfiRecord, listClockEvents, saveClockEvent, saveRfiAnalysis } from '../services/rfiStore';
 import { analyzeRfiQuestion, isRfiIssue } from '../services/rfiAnalysisEngine';
 import { retrieveRfiEvidence } from '../services/rfiEvidence';
 import { readJiraIssue } from '../services/jiraIssue';
 import { syncRfiProperty } from '../services/rfiProperty';
+import { suggestReviewer } from '../services/reviewerRouter';
 import { handleRfiAnalysis } from '../services/rfiAnalysisConsumer';
 
 describe('handleRfiAnalysis', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     getRfiRecord.mockResolvedValue(null);
+    getAppSettings.mockResolvedValue({ responseDays: 7, holidays: ['2026-12-25'], rfiProjects: ['CLSD'] });
     listClockEvents.mockResolvedValue([]);
     readJiraIssue.mockResolvedValue({
       fields: {
         summary: '[RFI-7] Slab discrepancy',
         description: null,
         project: { key: 'CLSD' },
+        created: '2026-12-10T09:30:00.000Z',
       },
     });
     isRfiIssue.mockReturnValue(true);
@@ -55,6 +63,7 @@ describe('handleRfiAnalysis', () => {
       missingInformation: ['Exact Grid/Zone location'],
     });
     syncRfiProperty.mockResolvedValue({});
+    suggestReviewer.mockResolvedValue(null);
   });
 
   it('uses the queued user identity when the Forge event has no principal', async () => {
@@ -66,9 +75,19 @@ describe('handleRfiAnalysis', () => {
     expect(result.status).toBe('awaiting_clarification');
     expect(readJiraIssue).toHaveBeenCalledWith(
       'CLSD-17',
-      ['summary', 'description', 'issuetype', 'project', 'labels'],
+      ['summary', 'description', 'issuetype', 'project', 'labels', 'created'],
       'account-123',
     );
+    expect(isRfiIssue).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ responseDays: 7, holidays: ['2026-12-25'] }),
+    );
+    expect(saveClockEvent).toHaveBeenCalledWith(expect.objectContaining({
+      issueKey: 'CLSD-17',
+      type: 'started',
+      at: new Date('2026-12-10T09:30:00.000Z'),
+      details: { responseDays: 7, holidays: ['2026-12-25'] },
+    }));
     expect(syncRfiProperty).toHaveBeenCalledWith('CLSD-17', 'account-123');
   });
 
@@ -114,6 +133,9 @@ describe('handleRfiAnalysis', () => {
         note: null,
         draft: '250 mm [CLSD-16].',
       }),
+    }));
+    expect(retrieveRfiEvidence).toHaveBeenCalledWith(expect.objectContaining({
+      config: expect.objectContaining({ rfiProjects: ['CLSD'] }),
     }));
   });
 });

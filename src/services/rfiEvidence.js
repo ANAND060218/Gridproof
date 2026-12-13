@@ -2,8 +2,13 @@ import api, { route } from '@forge/api';
 import { chunkSpecPage } from './specChunker';
 import { resolvePrecedence } from './precedenceEngine';
 import { verifyDraftCitations } from './citationVerifier';
+import { buildEvidenceRows } from './evidencePresenter';
+import { analyzeDiscrepancies } from './discrepancyEngine';
+import { draftWithLlmOrFallback } from './llmDrafter';
 import { toPlainText } from './adfText';
 import { readJiraIssue } from './jiraIssue';
+import { listConfluencePagesInSpace, MAX_SPEC_PAGES } from './confluencePages';
+import { listSpecChunks } from './rfiStore';
 
 const STOP_WORDS = new Set([
   'about', 'after', 'against', 'and', 'are', 'but', 'can', 'does', 'for', 'from',
@@ -45,6 +50,19 @@ async function requestPageById(pageId, userId) {
   return response.json();
 }
 
+function configuredSpaceIds(config) {
+  return [...new Set([...(config?.specSpaces ?? []), config?.targetSpaceId]
+    .filter((spaceId) => spaceId !== null && spaceId !== undefined)
+    .map(String))];
+}
+
+function filterPagesToConfiguredSpaces(pages, spaceIds) {
+  if (spaceIds.length === 0) {
+    return pages;
+  }
+  return pages.filter((page) => spaceIds.includes(String(page.spaceId)));
+}
+
 async function requestPagesByTitle(title, userId) {
   const response = await api.asUser(userId).requestConfluence(
     route`/wiki/api/v2/pages?title=${title}&limit=25&body-format=atlas_doc_format`,
@@ -60,12 +78,105 @@ async function requestPagesByTitle(title, userId) {
   return result.results ?? [];
 }
 
-async function findSpecPage({ pageId, projectKey, projectName, userId }) {
+async function fetchPagesById(pageIds, userId) {
+  const pages = [];
+  for (let index = 0; index < pageIds.length; index += 5) {
+    const batch = await Promise.all(
+      pageIds.slice(index, index + 5).map((id) => requestPageById(id, userId)),
+    );
+    pages.push(...batch);
+  }
+  return pages;
+}
+
+async function findSpecPages({ pageId, projectKey, projectName, config, userId }) {
+  const spaceIds = configuredSpaceIds(config);
+  const notices = [];
+
   if (pageId) {
     const page = await requestPageById(pageId, userId);
-    return page
-      ? { page, note: null }
-      : { page: null, note: `The configured Confluence spec page ${pageId} is not accessible to the current user.` };
+    const pinnedPage = page && filterPagesToConfiguredSpaces([page], spaceIds)[0];
+    if (pinnedPage) {
+      return { pages: [pinnedPage], note: null };
+    }
+    notices.push(`Previously selected Confluence page ${pageId} is unavailable or outside the configured specification space.`);
+  }
+
+  const configuredPageIds = [...new Set(config?.specPageIds ?? [])].slice(0, MAX_SPEC_PAGES);
+  if (configuredPageIds.length > 0) {
+    const pages = await fetchPagesById(configuredPageIds, userId);
+    const accessiblePages = filterPagesToConfiguredSpaces(
+      pages.filter((candidate) => candidate?.status === 'current'),
+      spaceIds,
+    );
+    const inaccessibleCount = pages.length - accessiblePages.length;
+    if (inaccessibleCount > 0) {
+      notices.push(`${inaccessibleCount} configured specification page(s) are unavailable, not current, or outside the configured space.`);
+    }
+    if (configuredPageIds.length < (config?.specPageIds?.length ?? 0)) {
+      notices.push(`Only the first ${MAX_SPEC_PAGES} configured specification pages were checked.`);
+    }
+    if (config?.specIndexIncomplete) {
+      notices.push('The last spec indexing run reached its page limit.');
+    }
+    if (accessiblePages.length > 0) {
+      return {
+        pages: accessiblePages,
+        note: notices.length > 0 ? `${notices.join(' ')} Results may be incomplete.` : null,
+      };
+    }
+  }
+
+  let spaceLookupFailed = false;
+  if (spaceIds.length > 0) {
+    const pages = [];
+    let incomplete = false;
+    for (const spaceId of spaceIds) {
+      try {
+        const result = await listConfluencePagesInSpace(spaceId, userId);
+        pages.push(...result.pages);
+        incomplete ||= result.incomplete;
+      } catch (error) {
+        spaceLookupFailed = true;
+        notices.push(`Listing pages in configured Confluence space ${spaceId} failed (${error.message}).`);
+      }
+    }
+    const currentPages = pages.filter((candidate) => candidate.status === 'current');
+    if (currentPages.length > 0) {
+      if (incomplete) {
+        notices.push(`Specification lookup reached the ${MAX_SPEC_PAGES}-page per-space limit; results may be incomplete. Re-index or narrow the configured space.`);
+      }
+      return {
+        pages: currentPages,
+        note: notices.length > 0 ? notices.join(' ') : null,
+      };
+    }
+  }
+
+  const indexedChunks = await listSpecChunks(200);
+  const indexedPageIds = [...new Set(indexedChunks.map((chunk) => chunk.pageId).filter(Boolean))]
+    .slice(0, MAX_SPEC_PAGES);
+  if (indexedPageIds.length > 0) {
+    const pages = await fetchPagesById(indexedPageIds, userId);
+    const accessiblePages = filterPagesToConfiguredSpaces(
+      pages.filter((candidate) => candidate?.status === 'current'),
+      spaceIds,
+    );
+    if (accessiblePages.length > 0) {
+      notices.push('Current Confluence pages were resolved from the Forge SQL spec index; citations use their live page versions.');
+      if (config?.specIndexIncomplete) {
+        notices.push('The last spec indexing run reached its page limit.');
+      }
+      return { pages: accessiblePages, note: notices.join(' ') };
+    }
+    notices.push('Indexed specification pages are unavailable, not current, or outside the configured space.');
+  }
+
+  if (spaceIds.length > 0 || configuredPageIds.length > 0 || indexedPageIds.length > 0 || spaceLookupFailed) {
+    return {
+      pages: [],
+      note: `${notices.join(' ')} No current, accessible specification page was found in the configured space or Forge SQL index. Re-index Specs or select an accessible Confluence space/page.`,
+    };
   }
 
   const titles = [
@@ -90,31 +201,39 @@ async function findSpecPage({ pageId, projectKey, projectName, userId }) {
       page.title.toLowerCase().includes(term.toLowerCase()),
     ),
   );
-  if (projectMatches.length === 1) {
-    return { page: projectMatches[0], note: null };
-  }
-  if (projectMatches.length > 1 || candidates.length > 1) {
-    return { page: null, note: 'Multiple accessible specification pages matched; configure one for this Jira project instead of choosing arbitrarily.' };
+  if (projectMatches.length > 0) {
+    return { pages: projectMatches, note: null };
   }
   if (candidates.length === 1) {
-    return { page: candidates[0], note: null };
+    return { pages: candidates, note: null };
   }
-  return { page: null, note: 'No accessible Confluence specification page was found for this project; results may be incomplete.' };
+  if (candidates.length > 1) {
+    return {
+      pages: [],
+      note: 'Multiple accessible specification pages matched; configure a Confluence spec space or page to avoid choosing arbitrarily.',
+    };
+  }
+  return {
+    pages: [],
+    note: `No accessible Confluence specification page was found (searched titles: ${titles.join(', ')}). Configure your Confluence spec space or page in Plumbline Settings; results may be incomplete.`,
+  };
 }
 
-function toSpecSources(page, questionText) {
-  const body = page.body?.atlas_doc_format?.value ?? page.body?.atlas_doc_format ?? null;
-  if (!body || !page.version?.number) {
-    return [];
-  }
-  const sections = chunkSpecPage({
-    pageId: page.id,
-    pageTitle: page.title,
-    versionNumber: page.version.number,
-    body,
+function toSpecSources(pages, questionText) {
+  const sections = pages.flatMap((page) => {
+    const body = page.body?.atlas_doc_format?.value ?? page.body?.atlas_doc_format ?? null;
+    if (!body || !page.version?.number) {
+      return [];
+    }
+    return chunkSpecPage({
+      pageId: page.id,
+      pageTitle: page.title,
+      versionNumber: page.version.number,
+      body,
+    });
   });
 
-  return rankSections(questionText, sections).slice(0, 1).map((section) => ({
+  return rankSections(questionText, sections).slice(0, 3).map((section) => ({
     type: 'Specification Section',
     marker: `SPEC-${section.sectionNumber.replace(/\s+/g, '-')}`,
     sourceType: 'confluence',
@@ -133,28 +252,49 @@ function getGrid(text) {
     .toLowerCase() ?? null;
 }
 
-async function getApplicableChangeOrder(issueKey, questionText, userId) {
-  if (!issueKey) {
-    return { source: null, note: null };
+function extractLocationTokens(text) {
+  const tokens = new Set();
+  for (const match of String(text ?? '').matchAll(/\b(?:grid|zone|area|room|bay|column|level)\s+([A-Za-z0-9-]+(?:\s+[A-Za-z0-9-]+)?)/gi)) {
+    tokens.add(match[0].toLowerCase().replace(/\s+/g, ' ').trim());
+    tokens.add(match[1].toLowerCase().replace(/[\s-]/g, ''));
   }
+  return tokens;
+}
 
-  const issue = await readJiraIssue(issueKey, ['summary', 'description', 'status'], userId);
-  const text = [issue.fields?.summary, toPlainText(issue.fields?.description)].filter(Boolean).join('\n');
-  const status = issue.fields?.status?.statusCategory?.key ?? issue.fields?.status?.name ?? '';
-  if (!/approved\s+change\s+order/i.test(text) || !/^(?:done|resolved|approved|closed)$/i.test(status)) {
+function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusNames = ['Approved', 'Done'] } = {}) {
+  const fields = issue?.fields ?? {};
+  const text = [fields.summary, toPlainText(fields.description)].filter(Boolean).join('\n');
+  const statusName = fields.status?.name ?? '';
+  const statusCategory = fields.status?.statusCategory?.key ?? '';
+  const allowedNames = new Set(approvedStatusNames.map((n) => n.toLowerCase()));
+  const statusApproved = statusName
+    ? allowedNames.has(statusName.toLowerCase())
+    : /^(?:done|resolved|approved|closed)$/i.test(statusCategory);
+
+  if (!statusApproved || !/approved\s+change\s+order/i.test(text)) {
     return {
       source: null,
-      note: `Candidate change order ${issueKey} was not used because Jira does not show it as approved or complete.`,
+      note: `Candidate change order ${issueKey} was not used because Jira status "${statusName || statusCategory || 'unknown'}" is not in approvedStatusNames.`,
     };
   }
 
-  const questionGrid = getGrid(questionText);
-  const changeOrderGrid = getGrid(text);
-  if (!questionGrid || questionGrid !== changeOrderGrid) {
-    return {
-      source: null,
-      note: `Change order ${issueKey} applies only to Grid ${changeOrderGrid ?? 'not specified'}; the RFI location does not match that scope.`,
-    };
+  const isProjectWide = /\b(?:scope:\s*)?project[- ]wide\b/i.test(text);
+  if (!isProjectWide) {
+    const questionGrid = getGrid(questionText);
+    const changeOrderGrid = getGrid(text);
+    const questionTokens = extractLocationTokens(questionText);
+    const coTokens = extractLocationTokens(text);
+    const gridMatch = Boolean(questionGrid && changeOrderGrid && questionGrid === changeOrderGrid);
+    const tokenOverlap = [...coTokens].some((token) => questionTokens.has(token));
+
+    if (!gridMatch && !tokenOverlap) {
+      return {
+        source: null,
+        note: coTokens.size === 0
+          ? `A change order (${issueKey}) may apply; review scope manually.`
+          : `Change order ${issueKey} applies only to ${changeOrderGrid ? `Grid ${changeOrderGrid}` : [...coTokens][0]}; the RFI location does not match that scope.`,
+      };
+    }
   }
 
   return {
@@ -163,10 +303,71 @@ async function getApplicableChangeOrder(issueKey, questionText, userId) {
       marker: issueKey,
       sourceType: 'jira',
       issueKey,
-      title: issue.fields?.summary ?? issueKey,
+      title: fields.summary ?? issueKey,
       text,
     },
     note: null,
+  };
+}
+
+async function searchChangeOrders(projectKey, userId) {
+  if (!projectKey || !/^[A-Z][A-Z0-9_]{1,14}$/i.test(projectKey)) {
+    return {
+      issues: [],
+      note: 'The Jira project key was unavailable, so approved change orders could not be searched; results may be incomplete.',
+    };
+  }
+
+  const jql = `project = "${projectKey}" AND statusCategory = Done AND (summary ~ "change order" OR summary ~ "CO-") ORDER BY updated DESC`;
+  const response = await api.asUser(userId).requestJira(
+    route`/rest/api/3/search/jql?jql=${jql}&maxResults=25&fields=summary,description,status`,
+  );
+  if (!response.ok) {
+    return {
+      issues: [],
+      note: `Approved change-order search failed with HTTP ${response.status}; results may be incomplete.`,
+    };
+  }
+
+  const result = await response.json();
+  if (!Array.isArray(result.issues)) {
+    return {
+      issues: [],
+      note: 'Approved change-order search returned an unexpected response; results may be incomplete.',
+    };
+  }
+  return {
+    issues: result.issues,
+    note: result.total > result.issues.length
+      ? 'Only the 25 most recently updated approved change-order candidates were checked; results may be incomplete.'
+      : null,
+  };
+}
+
+async function getApplicableChangeOrder(issueKey, questionText, userId, projectKey, config = null) {
+  const options = { approvedStatusNames: config?.approvedStatusNames ?? ['Approved', 'Done'] };
+  if (issueKey) {
+    const issue = await readJiraIssue(issueKey, ['summary', 'description', 'status'], userId);
+    return evaluateChangeOrder(issue, issueKey, questionText, options);
+  }
+
+  const search = await searchChangeOrders(projectKey, userId);
+  const candidates = search.issues
+    .filter((issue) => issue?.key && issue.fields)
+    .map((issue) => evaluateChangeOrder(issue, issue.key, questionText, options))
+    .filter(({ source }) => source);
+  if (candidates.length > 1) {
+    return {
+      source: null,
+      note: 'Multiple approved change orders match this RFI location; none was selected automatically. Review the change-order history before approving.',
+    };
+  }
+  if (candidates.length === 1) {
+    return { ...candidates[0], note: search.note };
+  }
+  return {
+    source: null,
+    note: search.note ?? 'No approved change order matching this RFI location was found.',
   };
 }
 
@@ -187,46 +388,114 @@ function uniqueCitations(citations) {
   return [...new Map(citations.map((citation) => [citation.marker, citation])).values()];
 }
 
-export async function retrieveRfiEvidence({ questionText, projectKey, projectName, existingAnalysis = {}, userId }) {
-  const { page, note: pageNote } = await findSpecPage({
+function matchPrecedents(questionText, approvedPrecedents = [], { page } = {}) {
+  if (!Array.isArray(approvedPrecedents) || approvedPrecedents.length === 0) {
+    return [];
+  }
+  const terms = getTerms(questionText);
+  return approvedPrecedents
+    .map((precedent) => {
+      const text = `${precedent.question ?? ''} ${precedent.answer ?? ''}`.toLowerCase();
+      const score = terms.reduce((sum, term) => sum + (text.includes(term) ? 1 : 0), 0);
+      return { precedent, score };
+    })
+    .filter(({ score }) => score >= 2)
+    .sort((left, right) => right.score - left.score)
+    .slice(0, 3)
+    .map(({ precedent }) => {
+      const stale = Boolean(
+        page?.id
+        && precedent.sourcePageId === page.id
+        && Number.isInteger(precedent.sourceVersion)
+        && precedent.sourceVersion !== page.version?.number,
+      );
+      return {
+        issueKey: precedent.issueKey,
+        discipline: precedent.discipline ?? null,
+        governingSource: precedent.governingSource ?? null,
+        answer: precedent.answer,
+        approvedBy: precedent.approvedBy,
+        approvedAt: precedent.approvedAt,
+        stale,
+        reviewNote: stale
+          ? 'Source updated since this ruling — review carefully before reusing.'
+          : 'Review before reusing; human-approved rulings are never applied automatically.',
+      };
+    });
+}
+
+export async function retrieveRfiEvidence({
+  questionText,
+  projectKey,
+  projectName,
+  existingAnalysis = {},
+  approvedPrecedents = [],
+  config = null,
+  userId,
+}) {
+  const { pages, note: pageNote } = await findSpecPages({
     pageId: existingAnalysis.specPageId,
     projectKey,
     projectName,
+    config,
     userId,
   });
-  if (!page) {
+  if (pages.length === 0) {
     return {
       status: 'evidence_pending',
       analysis: {
         draft: null,
         evidenceComplete: false,
-        note: pageNote,
+        note: pageNote ?? 'No accessible Confluence specification page was found; results may be incomplete.',
       },
       citations: [],
     };
   }
 
-  const specSources = toSpecSources(page, questionText);
+  const specSources = toSpecSources(pages, questionText);
   if (specSources.length === 0) {
+    const firstPage = pages[0];
     return {
       status: 'evidence_pending',
       analysis: {
         draft: null,
         evidenceComplete: false,
-        specPageId: page.id,
-        specPageTitle: page.title,
-        specVersion: page.version?.number ?? null,
-        note: 'The current specification page did not contain a numbered section relevant to this RFI.',
+        specPageId: firstPage.id,
+        specPageTitle: firstPage.title,
+        specVersion: firstPage.version?.number ?? null,
+        note: [
+          pageNote,
+          'The configured specification pages did not contain a numbered section relevant to this RFI.',
+        ].filter(Boolean).join(' '),
       },
       citations: [],
     };
   }
 
-  const changeOrderResult = await getApplicableChangeOrder(existingAnalysis.changeOrderKey, questionText, userId);
+  const changeOrderResult = await getApplicableChangeOrder(
+    existingAnalysis.changeOrderKey,
+    questionText,
+    userId,
+    projectKey,
+    config,
+  );
   const sources = [...specSources, ...(changeOrderResult.source ? [changeOrderResult.source] : [])];
-  const precedence = resolvePrecedence(sources);
-  const draft = createDraft(precedence.winner, precedence.reason);
-  const verification = verifyDraftCitations(draft, sources);
+  const precedence = resolvePrecedence(sources, config?.precedenceOrder);
+  const deterministicDraft = createDraft(precedence.winner, precedence.reason);
+  const draftResult = await draftWithLlmOrFallback({
+    issueKey: existingAnalysis.issueKey ?? 'RFI',
+    questionText,
+    sources,
+    deterministicDraft,
+    existingAnalysis,
+    dailyCap: config?.llmDailyCap ?? 50,
+    llmEnabled: Boolean(config?.llmEnabled),
+  });
+  const draft = draftResult.draft;
+  const verification = verifyDraftCitations(draft, sources, {
+    units: config?.units,
+    decimalSeparator: config?.decimalSeparator ?? '.',
+  });
   if (!verification.verified) {
     return {
       status: 'evidence_pending',
@@ -240,19 +509,40 @@ export async function retrieveRfiEvidence({ questionText, projectKey, projectNam
     };
   }
 
+  const primarySpec = specSources[0];
+  const primaryPage = pages.find((candidate) => candidate.id === primarySpec.pageId);
+  const matchedPrecedents = matchPrecedents(questionText, approvedPrecedents, { page: primaryPage });
+  const evidenceRows = buildEvidenceRows({
+    sources,
+    governingSource: precedence.winner.title,
+  });
+  const discrepancy = analyzeDiscrepancies(
+    [...sources, { type: 'Drawing Note (Reported in RFI)', title: 'RFI Question', text: questionText }],
+    { governingSource: precedence.winner.title, allowedUnits: config?.units },
+  );
+
   return {
     status: 'awaiting_review',
     analysis: {
       draft,
+      draftMode: draftResult.draftMode,
+      evidenceHash: draftResult.evidenceHash,
+      tokensUsed: draftResult.tokensUsed,
       evidenceComplete: true,
       governingSource: precedence.winner.title,
       precedenceReason: precedence.reason,
       overriddenSources: precedence.overridden.map((source) => source.title),
       verifiedCitations: uniqueCitations(verification.verifiedCitations),
+      verifiedCount: verification.verifiedCount,
+      flaggedCount: verification.flaggedCount,
+      evidenceRows,
+      discrepancy,
+      ...(matchedPrecedents.length > 0 ? { matchedPrecedents } : {}),
       ...(changeOrderResult.note ? { evidenceNote: changeOrderResult.note } : {}),
-      specPageId: page.id,
-      specPageTitle: page.title,
-      specVersion: page.version.number,
+      ...(pageNote ? { incompleteNotices: [pageNote] } : {}),
+      specPageId: primarySpec.pageId,
+      specPageTitle: primarySpec.pageTitle,
+      specVersion: primarySpec.versionNumber,
     },
     citations: specSources.filter((source) =>
       verification.verifiedCitations.some((citation) => citation.marker === source.marker),

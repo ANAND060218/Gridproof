@@ -1,10 +1,25 @@
+import { randomUUID } from 'crypto';
 import Resolver from '@forge/resolver';
-import { ensureRfiSchema, getRfiRecord, listClockEvents, saveClockEvent, saveRfiAnalysis } from '../services/rfiStore';
+import api, { route } from '@forge/api';
+import {
+  ensureRfiSchema,
+  claimRfiApproval,
+  getAppSettings,
+  getRfiRecord,
+  listClockEvents,
+  saveApprovedClarification,
+  saveApprovedRuling,
+  saveClockEvent,
+  saveRfiAnalysis,
+} from '../services/rfiStore';
 import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
 import { readJiraIssue } from '../services/jiraIssue';
 import { isRfiIssue } from '../services/rfiAnalysisEngine';
 import { summarizeContractClock } from '../services/contractClock';
 import { getRfiProperty, syncRfiProperty } from '../services/rfiProperty';
+import { suggestReviewer } from '../services/reviewerRouter';
+import { normalizeConfig } from '../services/configService';
+import { SAMPLE_DRAWING_FILENAME } from '../services/sampleDrawing';
 
 const resolver = new Resolver();
 
@@ -16,21 +31,84 @@ function getIssueKey(req) {
   return issueKey;
 }
 
+function toAdfComment(text) {
+  const paragraphs = text
+    .split(/\r?\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return {
+    type: 'doc',
+    version: 1,
+    content: paragraphs.map((paragraph) => ({
+      type: 'paragraph',
+      content: [{ type: 'text', text: paragraph }],
+    })),
+  };
+}
+
+async function findPublishComment(issueKey, publishId, kind, accountId) {
+  const pageSize = 100;
+  const maxPages = 10;
+  let startAt = 0;
+  for (let page = 0; page < maxPages; page += 1) {
+    const response = await api.asUser(accountId).requestJira(
+      route`/rest/api/3/issue/${issueKey}/comment?startAt=${startAt}&maxResults=${pageSize}&expand=properties`,
+    );
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(`Checking for an existing Plumbline ${kind} comment on ${issueKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+    }
+
+    const result = await response.json();
+    if (!Array.isArray(result.comments) || !Number.isInteger(result.total)) {
+      throw new Error(`Checking for an existing Plumbline ${kind} comment on ${issueKey} returned an unexpected response.`);
+    }
+    const match = result.comments.find((comment) =>
+      comment.properties?.some((property) =>
+        property.key === 'plumbline.approval'
+        && property.value?.publishId === publishId
+        && property.value?.kind === kind,
+      ),
+    );
+    if (match?.id) {
+      return match.id;
+    }
+    startAt += result.comments.length;
+    if (startAt >= result.total || result.comments.length === 0) {
+      return null;
+    }
+  }
+  throw new Error(`Could not safely reconcile the Plumbline ${kind} comment on ${issueKey}; more than ${pageSize * maxPages} comments may need checking.`);
+}
+
+async function getStoredOrPropertyRecord(issueKey, userId) {
+  const property = await getRfiProperty(issueKey, userId);
+  if (property) {
+    return {
+      record: {
+        issue_key: issueKey,
+        status: property.status,
+        analysis: property.analysis,
+        updated_at: property.updatedAt,
+      },
+      clockEvents: property.clockEvents ?? [],
+    };
+  }
+  const [record, clockEvents] = await Promise.all([getRfiRecord(issueKey), listClockEvents(issueKey)]);
+  return { record, clockEvents };
+}
+
 resolver.define('getRfiPanelData', async (req) => {
   const issueKey = getIssueKey(req);
+  const userId = req?.context?.accountId;
   await ensureRfiSchema();
-  const property = await getRfiProperty(issueKey);
-  const [record, clockEvents] = property
-    ? [
-        {
-          issue_key: issueKey,
-          status: property.status,
-          analysis: property.analysis,
-          updated_at: property.updatedAt,
-        },
-        property.clockEvents ?? [],
-      ]
-    : await Promise.all([getRfiRecord(issueKey), listClockEvents(issueKey)]);
+  const { record, clockEvents } = await getStoredOrPropertyRecord(issueKey, userId);
+  const issue = userId ? await readJiraIssue(issueKey, ['assignee', 'attachment'], userId) : null;
+  const drawingAttachment = issue?.fields?.attachment?.find(
+    (attachment) => attachment.filename === SAMPLE_DRAWING_FILENAME,
+  );
+  const assignedAccountId = issue?.fields?.assignee?.accountId
+    ?? record?.analysis?.assignedReviewer?.accountId;
   const start = clockEvents.find((event) => event.type === 'started');
   const clockSummary = Number.isInteger(start?.details?.responseDays)
     ? summarizeContractClock({
@@ -42,11 +120,20 @@ resolver.define('getRfiPanelData', async (req) => {
         holidays: start.details.holidays ?? [],
       })
     : null;
+  if (clockSummary) {
+    clockSummary.responseDays = start.details.responseDays;
+  }
   return {
     issueKey,
     record,
     clockEvents,
     clockSummary,
+    drawingPreview: drawingAttachment
+      ? {
+          filename: drawingAttachment.filename,
+        }
+      : null,
+    canApprove: Boolean(userId && assignedAccountId === userId),
     analysisState: record ? record.status : 'not_analyzed',
     note: record ? null : 'Not yet analyzed — run Analyze RFI.',
   };
@@ -58,8 +145,9 @@ resolver.define('enqueueRfiAnalysis', async (req) => {
   if (!userId) {
     throw new Error('A signed-in Jira user is required to analyze this RFI.');
   }
+  const config = normalizeConfig(await getAppSettings());
   const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels'], userId);
-  if (!isRfiIssue(issue)) {
+  if (!isRfiIssue(issue, config)) {
     throw new Error('This issue does not match the RFI issue type, label, or summary rules.');
   }
   return enqueueIssueAnalysis(issueKey, { force: true, userId });
@@ -112,6 +200,382 @@ resolver.define('submitRfiClarification', async (req) => {
   }
   await syncRfiProperty(issueKey, accountId);
   return enqueueIssueAnalysis(issueKey, { force: true, userId: accountId });
+});
+
+resolver.define('suggestRfiReviewer', async (req) => {
+  const issueKey = getIssueKey(req);
+  const accountId = req?.context?.accountId;
+  if (!accountId) {
+    throw new Error('A signed-in user is required to route a reviewer.');
+  }
+
+  await ensureRfiSchema();
+  const record = await getRfiRecord(issueKey);
+  if (!record) {
+    throw new Error('Analyze this RFI before routing a reviewer.');
+  }
+
+  const issue = await readJiraIssue(issueKey, ['project', 'summary'], accountId);
+  const config = normalizeConfig(await getAppSettings());
+  const suggestedReviewer = await suggestReviewer({
+    issueKey,
+    projectKey: issue.fields?.project?.key,
+    discipline: record.analysis?.discipline ?? 'unclassified',
+    userId: accountId,
+    botIgnoreList: config.botIgnoreList,
+  });
+
+  if (!suggestedReviewer) {
+    return { suggestedReviewer: null, note: 'No assignable reviewer candidate was found in this project.' };
+  }
+
+  await saveRfiAnalysis({
+    issueKey,
+    status: record.status,
+    analysis: {
+      ...record.analysis,
+      suggestedReviewer,
+    },
+  });
+  await syncRfiProperty(issueKey, accountId);
+  return { suggestedReviewer };
+});
+
+async function isUserInGroup(accountId, groupName, callerId) {
+  if (!groupName) {
+    return true;
+  }
+  const response = await api.asUser(callerId).requestJira(
+    route`/rest/api/3/user/groups?accountId=${accountId}`,
+  );
+  if (!response.ok) {
+    return false;
+  }
+  const groups = await response.json();
+  return Array.isArray(groups) && groups.some((g) => g?.name?.toLowerCase() === groupName.toLowerCase());
+}
+
+resolver.define('assignRfiReviewer', async (req) => {
+  const issueKey = getIssueKey(req);
+  const accountId = req?.context?.accountId;
+  if (!accountId) {
+    throw new Error('A signed-in user is required to assign a reviewer.');
+  }
+
+  await ensureRfiSchema();
+  const config = normalizeConfig(await getAppSettings());
+  if (config.coordinatorGroup) {
+    const isCoordinator = await isUserInGroup(accountId, config.coordinatorGroup, accountId);
+    if (!isCoordinator) {
+      throw new Error(`Only members of coordinator group "${config.coordinatorGroup}" can assign reviewers.`);
+    }
+  }
+
+  const record = await getRfiRecord(issueKey);
+  const targetAccountId = req?.payload?.accountId ?? record?.analysis?.suggestedReviewer?.accountId;
+  if (!targetAccountId) {
+    throw new Error('No reviewer account ID is available to assign.');
+  }
+  if (config.reviewerGroup) {
+    const isReviewerMember = await isUserInGroup(targetAccountId, config.reviewerGroup, accountId);
+    if (!isReviewerMember) {
+      throw new Error(`Selected assignee is not a member of reviewer group "${config.reviewerGroup}".`);
+    }
+  }
+
+  const response = await api.asUser(accountId).requestJira(
+    route`/rest/api/3/issue/${issueKey}/assignee`,
+    {
+      method: 'PUT',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: targetAccountId }),
+    },
+  );
+  if (!response.ok) {
+    const details = await response.text();
+    throw new Error(`Assigning reviewer on ${issueKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+  }
+
+  if (record) {
+    await saveRfiAnalysis({
+      issueKey,
+      status: record.status,
+      analysis: {
+        ...record.analysis,
+        assignedReviewer: record.analysis?.suggestedReviewer?.accountId === targetAccountId
+          ? record.analysis.suggestedReviewer
+          : { accountId: targetAccountId },
+      },
+    });
+    await syncRfiProperty(issueKey, accountId);
+  }
+
+  return { assigned: true, accountId: targetAccountId };
+});
+
+resolver.define('approveAndPublishRfi', async (req) => {
+  const issueKey = getIssueKey(req);
+  const accountId = req?.context?.accountId;
+  const officialReply = req?.payload?.officialReply;
+  if (!accountId) {
+    throw new Error('A signed-in human reviewer is required to approve and publish an official reply.');
+  }
+  if (typeof officialReply !== 'string' || !officialReply.trim() || officialReply.trim().length > 10000) {
+    throw new Error('Enter an official reply of 1 to 10,000 characters before publishing.');
+  }
+
+  await ensureRfiSchema();
+  const record = await getRfiRecord(issueKey);
+  if (record?.status === 'replied') {
+    if (record.analysis?.approvedBy !== accountId) {
+      throw new Error('Only the reviewer who approved this reply can resume its publication.');
+    }
+    await syncRfiProperty(issueKey, accountId);
+    return {
+      published: true,
+      issueKey,
+      status: 'replied',
+      replyMode: record.analysis?.replyMode ?? 'jira_public_comment',
+      replyCommentId: record.analysis?.replyCommentId ?? null,
+      auditCommentId: record.analysis?.auditCommentId ?? null,
+      approvedAt: record.analysis?.approvedAt ?? null,
+    };
+  }
+  if (!record || !['awaiting_review', 'publishing'].includes(record.status)) {
+    throw new Error('This RFI is not awaiting human review.');
+  }
+
+  const issue = await readJiraIssue(issueKey, ['assignee', 'project'], accountId);
+  const config = normalizeConfig(await getAppSettings());
+  const assignedAccountId = issue?.fields?.assignee?.accountId
+    ?? record.analysis?.assignedReviewer?.accountId
+    ?? null;
+  if (!assignedAccountId || assignedAccountId !== accountId) {
+    throw new Error('Only the assigned reviewer can approve and publish an official reply.');
+  }
+  if (config.reviewerGroup) {
+    const inReviewerGroup = await isUserInGroup(accountId, config.reviewerGroup, accountId);
+    if (!inReviewerGroup) {
+      throw new Error(`Only members of reviewer group "${config.reviewerGroup}" can approve and publish an official reply.`);
+    }
+  }
+
+  const isServiceDesk = issue?.fields?.project?.projectTypeKey === 'service_desk';
+  if (config.replyMode === 'jsm_public' && !isServiceDesk) {
+    throw new Error('The configured JSM public reply mode requires a Jira Service Management project.');
+  }
+  const replyMode = config.replyMode === 'jsm_public'
+    ? 'jsm_public_comment'
+    : config.replyMode === 'jira_comment'
+      ? 'jira_public_comment'
+      : isServiceDesk
+        ? 'jsm_public_comment'
+        : 'jira_public_comment';
+
+  const trimmedReply = officialReply.trim();
+  const publishId = record.analysis?.publishId ?? randomUUID();
+  let publishAnalysis = {
+    ...record.analysis,
+    pendingOfficialReply: trimmedReply,
+    publishId,
+    replyMode,
+  };
+  if (record.status === 'publishing' && record.analysis?.pendingOfficialReply !== trimmedReply) {
+    throw new Error('A different official reply is already being published. Resume with the saved reply or contact an administrator.');
+  }
+  if (record.status === 'awaiting_review') {
+    publishAnalysis = {
+      ...publishAnalysis,
+      publishStartedAt: new Date().toISOString(),
+    };
+    const claimed = await claimRfiApproval({
+      issueKey,
+      analysis: publishAnalysis,
+    });
+    if (!claimed) {
+      throw new Error('Another publish action has already started for this RFI. Refresh the panel before trying again.');
+    }
+    await syncRfiProperty(issueKey, accountId);
+  }
+
+  const citations = record.analysis?.verifiedCitations ?? [];
+  const auditLines = [
+    `Hold Point Audit Record — Approved by ${accountId} (${replyMode})`,
+    record.analysis?.governingSource ? `Governing source: ${record.analysis.governingSource}` : null,
+    record.analysis?.precedenceReason ? `Precedence: ${record.analysis.precedenceReason}` : null,
+    citations.length
+      ? `Verified citations: ${citations.map((c) => `[${c.marker}] ${c.title} (${c.sourceType === 'jira' ? c.issueKey : `Confluence v${c.versionNumber}`})`).join('; ')}`
+      : 'Verified citations: none recorded.',
+  ].filter(Boolean);
+
+  let replyCommentId = record.analysis?.replyCommentId ?? null;
+  let auditCommentId = record.analysis?.auditCommentId ?? null;
+  if (record.status === 'publishing' && !replyCommentId) {
+    replyCommentId = await findPublishComment(issueKey, publishId, 'official', accountId);
+  }
+  if (!replyCommentId) {
+    const commentResponse = await api.asUser(accountId).requestJira(
+      route`/rest/api/3/issue/${issueKey}/comment`,
+      {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          body: toAdfComment(trimmedReply),
+          properties: [
+            { key: 'sd.public.comment', value: { internal: false } },
+            { key: 'plumbline.approval', value: { publishId, kind: 'official' } },
+          ],
+        }),
+      },
+    );
+    if (!commentResponse.ok) {
+      const details = await commentResponse.text();
+      const failure = new Error(`Publishing official reply on ${issueKey} failed with HTTP ${commentResponse.status}${details ? `: ${details}` : '.'}`);
+      await saveRfiAnalysis({
+        issueKey,
+        status: 'awaiting_review',
+        analysis: {
+          ...record.analysis,
+          pendingOfficialReply: null,
+          publishStartedAt: null,
+        },
+      });
+      await syncRfiProperty(issueKey, accountId);
+      throw failure;
+    }
+
+    const comment = await commentResponse.json();
+    replyCommentId = comment?.id ?? null;
+    if (!replyCommentId) {
+      throw new Error(`Jira accepted the official reply for ${issueKey} without returning a comment ID. The publish operation remains pending; inspect the issue comments before retrying.`);
+    }
+    publishAnalysis = { ...publishAnalysis, replyCommentId };
+    await saveRfiAnalysis({
+      issueKey,
+      status: 'publishing',
+      analysis: publishAnalysis,
+    });
+    await syncRfiProperty(issueKey, accountId);
+  }
+
+  if (record.status === 'publishing' && !auditCommentId) {
+    auditCommentId = await findPublishComment(issueKey, publishId, 'audit', accountId);
+  }
+  if (!auditCommentId) {
+    const auditResponse = await api.asUser(accountId).requestJira(
+      route`/rest/api/3/issue/${issueKey}/comment`,
+      {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          body: toAdfComment(auditLines.join('\n')),
+          properties: [
+            { key: 'sd.public.comment', value: { internal: true } },
+            { key: 'plumbline.approval', value: { publishId, kind: 'audit' } },
+          ],
+        }),
+      },
+    );
+    if (!auditResponse.ok) {
+      const details = await auditResponse.text();
+      throw new Error(`Publishing the internal audit comment on ${issueKey} failed with HTTP ${auditResponse.status}${details ? `: ${details}` : '.'} The official reply is already posted; retry to resume publishing.`);
+    }
+    const auditComment = await auditResponse.json();
+    auditCommentId = auditComment?.id ?? null;
+    if (!auditCommentId) {
+      throw new Error(`Jira accepted the audit comment for ${issueKey} without returning a comment ID. The publish operation remains pending; inspect the issue comments before retrying.`);
+    }
+    publishAnalysis = { ...publishAnalysis, replyCommentId, auditCommentId };
+    await saveRfiAnalysis({
+      issueKey,
+      status: 'publishing',
+      analysis: publishAnalysis,
+    });
+    await syncRfiProperty(issueKey, accountId);
+  }
+
+  const events = await listClockEvents(issueKey);
+  const lastEvent = events[events.length - 1];
+  if (!lastEvent) {
+    await saveClockEvent({
+      issueKey,
+      type: 'started',
+      details: {
+        responseDays: config.responseDays,
+        holidays: config.holidays,
+        reason: 'Clock initialized on official reply approval.',
+      },
+    });
+    await saveClockEvent({
+      issueKey,
+      type: 'closed',
+      details: { reason: 'Official reply approved and published.', approvedBy: accountId },
+    });
+  } else if (lastEvent.type === 'paused_for_clarification') {
+    await saveClockEvent({
+      issueKey,
+      type: 'resumed',
+      details: { reason: 'Resumed for official reply approval.' },
+    });
+    await saveClockEvent({
+      issueKey,
+      type: 'closed',
+      details: { reason: 'Official reply approved and published.', approvedBy: accountId },
+    });
+  } else if (lastEvent.type !== 'closed') {
+    await saveClockEvent({
+      issueKey,
+      type: 'closed',
+      details: { reason: 'Official reply approved and published.', approvedBy: accountId },
+    });
+  }
+
+  const approvedAt = new Date().toISOString();
+  await saveApprovedClarification({
+    issueKey,
+    question: record.analysis?.questionText ?? issueKey,
+    answer: trimmedReply,
+    approvedBy: accountId,
+  });
+  if (typeof saveApprovedRuling === 'function') {
+    await saveApprovedRuling({
+      issueKey,
+      discipline: record.analysis?.discipline ?? null,
+      governingSource: record.analysis?.governingSource ?? null,
+      sourcePageId: record.analysis?.specPageId ?? null,
+      sourceVersion: record.analysis?.specVersion ?? null,
+      question: record.analysis?.questionText ?? issueKey,
+      answer: trimmedReply,
+      approvedBy: accountId,
+    });
+  }
+
+  await saveRfiAnalysis({
+    issueKey,
+    status: 'replied',
+    analysis: {
+      ...publishAnalysis,
+      status: 'replied',
+      pendingOfficialReply: null,
+      officialReply: trimmedReply,
+      approvedBy: accountId,
+      approvedAt,
+      replyCommentId,
+      auditCommentId,
+      replyMode,
+    },
+  });
+  await syncRfiProperty(issueKey, accountId);
+
+  return {
+    published: true,
+    issueKey,
+    status: 'replied',
+    replyMode,
+    replyCommentId,
+    auditCommentId,
+    approvedAt,
+  };
 });
 
 export const handler = resolver.getDefinitions();

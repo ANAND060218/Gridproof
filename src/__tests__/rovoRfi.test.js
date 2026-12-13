@@ -9,7 +9,10 @@ jest.mock('@forge/api', () => ({
 
 jest.mock('../services/rfiStore', () => ({
   ensureRfiSchema: jest.fn(),
+  getAppSettings: jest.fn(),
   getRfiRecord: jest.fn(),
+  listAllCitations: jest.fn(),
+  listApprovedRulings: jest.fn(),
   listCitations: jest.fn(),
   listClockEvents: jest.fn(),
   listRfiRecords: jest.fn(),

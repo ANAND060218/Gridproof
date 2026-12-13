@@ -1,14 +1,44 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Button,
+  ButtonGroup,
+  DynamicTable,
   Heading,
+  Image,
+  Inline,
+  Link,
+  Lozenge,
   SectionMessage,
   Spinner,
   Stack,
+  Strike,
+  ProgressBar,
   Text,
+  TextArea,
   Textfield,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import sampleDrawing from './s204-slab-schematic.svg';
+
+const STATUS_APPEARANCE = {
+  awaiting_clarification: 'moved',
+  evidence_pending: 'default',
+  awaiting_review: 'inprogress',
+  publishing: 'inprogress',
+  approved: 'success',
+  replied: 'success',
+  analysis_failed: 'removed',
+};
+
+const STATUS_LABEL = {
+  awaiting_clarification: 'Awaiting Clarification',
+  evidence_pending: 'Evidence Pending',
+  awaiting_review: 'Awaiting Human Review',
+  publishing: 'Publishing Official Reply',
+  approved: 'Approved',
+  replied: 'Official Reply Published',
+  analysis_failed: 'Analysis Failed',
+};
 
 const App = () => {
   const [data, setData] = useState(null);
@@ -16,14 +46,33 @@ const App = () => {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [clarification, setClarification] = useState('');
+  const [draftEdit, setDraftEdit] = useState('');
+  const [dismissedPrecedents, setDismissedPrecedents] = useState([]);
 
   const refresh = async () => {
-    setData(await invoke('getRfiPanelData'));
+    const nextData = await invoke('getRfiPanelData');
+    setData(nextData);
+    if (nextData?.record?.analysis?.pendingOfficialReply || nextData?.record?.analysis?.draft) {
+      setDraftEdit(
+        nextData.record.analysis.pendingOfficialReply ?? nextData.record.analysis.draft,
+      );
+    }
   };
 
   useEffect(() => {
     refresh().catch((loadError) => setError(loadError.message));
   }, []);
+
+  useEffect(() => {
+    const status = data?.record?.status;
+    if (status !== 'analyzing' && status !== 'publishing') {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      refresh().catch((loadError) => setError(loadError.message));
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [data?.record?.status]);
 
   const queueAnalysis = async () => {
     setBusy(true);
@@ -32,7 +81,11 @@ const App = () => {
     try {
       const result = await invoke('enqueueRfiAnalysis');
       await refresh();
-      setNotice(result.queued ? 'Analysis queued. Refresh this panel shortly for the result.' : `Analysis is already ${result.status}.`);
+      setNotice(
+        result.queued
+          ? 'Analysis queued. Click Refresh shortly for the updated result.'
+          : `Analysis is already ${result.status}.`,
+      );
     } catch (actionError) {
       setError(actionError.message);
     } finally {
@@ -48,7 +101,11 @@ const App = () => {
       const result = await invoke('submitRfiClarification', { clarification });
       setClarification('');
       await refresh();
-      setNotice(result.queued ? 'Clarification saved and evidence analysis queued.' : `Clarification saved; analysis is ${result.status}.`);
+      setNotice(
+        result.queued
+          ? 'Clarification saved, contract clock resumed, and evidence analysis queued.'
+          : `Clarification saved; analysis is ${result.status}.`,
+      );
     } catch (actionError) {
       setError(actionError.message);
     } finally {
@@ -56,76 +113,466 @@ const App = () => {
     }
   };
 
-  const analysis = data?.record?.analysis;
-  const needsClarification = data?.record?.status === 'awaiting_clarification';
+  const handleSuggestReviewer = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await invoke('suggestRfiReviewer');
+      await refresh();
+      setNotice(
+        result.suggestedReviewer
+          ? `Suggested reviewer: ${result.suggestedReviewer.displayName}.`
+          : (result.note ?? 'No reviewer suggestion available.'),
+      );
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAssignReviewer = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await invoke('assignRfiReviewer', {});
+      await refresh();
+      setNotice('Jira issue assigned to the suggested reviewer.');
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApproveAndPublish = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await invoke('approveAndPublishRfi', { officialReply: draftEdit });
+      await refresh();
+      setNotice(
+        `Official reply published to ${result.issueKey}. Contract clock closed and ruling saved as precedent.`,
+      );
+    } catch (actionError) {
+      setError(actionError.message);
+      await refresh().catch((loadError) => setError(loadError.message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const record = data?.record;
+  const analysis = record?.analysis;
+  const status = record?.status;
+  const needsClarification = status === 'awaiting_clarification';
+  const awaitingReview = status === 'awaiting_review';
+  const publishing = status === 'publishing';
+  const isReplied = status === 'replied';
+  const clockSummary = data?.clockSummary;
+  const clockProgress = clockSummary
+    ? Math.min(clockSummary.elapsedBusinessDays / clockSummary.responseDays, 1)
+    : 0;
+  const clockLabel = !clockSummary
+    ? null
+    : clockSummary.status === 'closed'
+      ? 'Closed'
+      : clockSummary.status === 'paused_for_clarification'
+        ? 'Paused'
+        : clockSummary.overdue
+          ? 'Overdue'
+          : clockSummary.responseDays - clockSummary.elapsedBusinessDays <= 1
+            ? 'Due Soon'
+            : 'On Track';
+  const clockAppearance = clockLabel === 'Overdue'
+    ? 'error'
+    : clockLabel === 'Paused'
+      ? 'warning'
+      : clockLabel === 'Closed'
+        ? 'success'
+        : 'information';
 
   return (
     <Stack space="space.200">
-      <Heading size="medium">Plumbline RFI Desk</Heading>
-      {data ? <Text>Issue {data.issueKey}</Text> : <Spinner size="small" />}
+      <Inline space="space.100" alignBlock="center" spread="space-between">
+        <Heading size="medium">Hold Point</Heading>
+        {status ? (
+          <Lozenge appearance={STATUS_APPEARANCE[status] ?? 'default'}>
+            {STATUS_LABEL[status] ?? status}
+          </Lozenge>
+        ) : null}
+      </Inline>
+
+      {!data ? <Spinner size="small" /> : null}
       {error ? <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage> : null}
       {notice ? <SectionMessage appearance="information"><Text>{notice}</Text></SectionMessage> : null}
-      {data?.record ? (
-        <SectionMessage appearance={needsClarification ? 'warning' : 'information'}>
-          <Stack space="space.100">
-            <Text>Status: {data.record.status}</Text>
-            {analysis?.discipline ? <Text>Discipline: {analysis.discipline}</Text> : null}
-            {analysis?.urgency ? <Text>Urgency: {analysis.urgency}</Text> : null}
-            {analysis?.missingInformation?.length ? (
-              <Text>Missing information: {analysis.missingInformation.join(', ')}</Text>
+      {status === 'analysis_failed' || analysis?.error ? (
+        <SectionMessage appearance="error" title="Analysis failed">
+          <Text>{analysis?.error ?? 'The analysis job failed without a recorded error detail.'} Click Analyze RFI to retry.</Text>
+        </SectionMessage>
+      ) : null}
+
+      {record ? (
+        <Stack space="space.150">
+          <Inline space="space.100">
+            {analysis?.discipline ? (
+              <Lozenge appearance="default">{analysis.discipline}</Lozenge>
             ) : null}
-            {analysis?.clarificationQuestion ? <Text>{analysis.clarificationQuestion}</Text> : null}
-            {analysis?.note ? <Text>{analysis.note}</Text> : null}
-            {analysis?.evidenceNote ? <Text>{analysis.evidenceNote}</Text> : null}
-            {data.clockSummary ? (
-              <Text>
-                Contract clock: {data.clockSummary.status}; deadline {data.clockSummary.deadlineDate}
-                {data.clockSummary.overdue ? ' (overdue)' : ''}
-              </Text>
+            {analysis?.urgency ? (
+              <Lozenge appearance={analysis.urgency === 'high' ? 'removed' : 'default'}>
+                urgency: {analysis.urgency}
+              </Lozenge>
             ) : null}
-            {analysis?.draft ? (
+            {analysis?.impactFlags?.costImpact ? (
+              <Lozenge appearance="moved">Cost Impact</Lozenge>
+            ) : null}
+            {analysis?.impactFlags?.scheduleImpact ? (
+              <Lozenge appearance="moved">Schedule Impact</Lozenge>
+            ) : null}
+          </Inline>
+
+          {clockSummary ? (
+            <SectionMessage
+              appearance={clockAppearance}
+            >
+              <Stack space="space.050">
+                <Text>
+                  Contract Clock: {clockLabel} | Deadline: {clockSummary.deadlineDate}
+                </Text>
+                <Text>
+                  Elapsed business days: {clockSummary.elapsedBusinessDays} of {clockSummary.responseDays}
+                  {clockSummary.pausedBusinessDays > 0
+                    ? ` | Paused business days: ${clockSummary.pausedBusinessDays}`
+                    : ''}
+                </Text>
+                <ProgressBar
+                  ariaLabel={`Contract response window: ${clockSummary.elapsedBusinessDays} of ${clockSummary.responseDays} business days elapsed`}
+                  value={clockSummary.status === 'closed' ? 1 : clockProgress}
+                  appearance={clockSummary.status === 'closed' ? 'success' : 'default'}
+                />
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {data.drawingPreview ? (
+            <SectionMessage appearance="information" title="Illustrative Drawing S-204 Preview">
+              <Stack space="space.050">
+                <Image
+                  src={sampleDrawing}
+                  alt="Illustrative, not-for-construction Level 3 slab section with a 200 millimeter callout"
+                  width="100%"
+                />
+                <Text>{data.drawingPreview.filename} — illustrative sample, not approved construction evidence.</Text>
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {needsClarification ? (
+            <SectionMessage appearance="warning" title="Clarification Required">
               <Stack space="space.100">
-                <Text>Verified draft for human review:</Text>
-                <Text>{analysis.draft}</Text>
+                {analysis?.missingInformation?.length ? (
+                  <Text>Missing: {analysis.missingInformation.join(', ')}</Text>
+                ) : null}
+                {analysis?.clarificationQuestion ? (
+                  <Text>{analysis.clarificationQuestion}</Text>
+                ) : null}
+                <Textfield
+                  label="Provide missing location or drawing details"
+                  value={clarification}
+                  onChange={(event) => setClarification(event.target.value)}
+                />
+                <Button
+                  appearance="primary"
+                  isDisabled={busy || !clarification.trim()}
+                  onClick={submitClarification}
+                >
+                  {busy ? 'Submitting...' : 'Submit Clarification'}
+                </Button>
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {analysis?.note ? (
+            <SectionMessage appearance="information">
+              <Text>{analysis.note}</Text>
+            </SectionMessage>
+          ) : null}
+          {analysis?.incompleteNotices?.length ? (
+            <SectionMessage appearance="warning" title="Some analysis may be incomplete">
+              <Stack space="space.050">
+                {analysis.incompleteNotices.map((notice, index) => (
+                  <Text key={`${notice}-${index}`}>{notice}</Text>
+                ))}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {analysis?.evidenceNote ? (
+            <SectionMessage appearance="information">
+              <Text>{analysis.evidenceNote}</Text>
+            </SectionMessage>
+          ) : null}
+
+          {analysis?.unverifiedDrawings?.length ? (
+            <SectionMessage appearance="warning" title="Verification Scope">
+              <Stack space="space.050">
+                {analysis.unverifiedDrawings.map((item) => (
+                  <Text key={item.drawing}>{item.note}</Text>
+                ))}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {analysis?.evidenceRows?.length ? (
+            <SectionMessage appearance="information" title="Document Precedence Ladder">
+              <Stack space="space.100">
+                {analysis.evidenceRows.map((row, index) => {
+                  const measurement = String(row.extractedValue ?? '')
+                    .match(/\b\d+(?:[.,]\d+)?\s?(?:mm|cm|m|inches?|ft|feet|MPa|kPa|psi|ksi)\b/i)?.[0];
+                  const verified = analysis.verifiedCitations?.some(
+                    (citation) => citation.marker === row.marker,
+                  );
+                  return (
+                    <Inline key={`ladder-${row.marker}`} space="space.100" alignBlock="center">
+                      <Lozenge appearance={row.isGoverning ? 'success' : 'default'}>
+                        {row.isGoverning ? 'Governing' : `Superseded ${index + 1}`}
+                      </Lozenge>
+                      <Text>{row.reference}</Text>
+                      {verified && measurement ? (
+                        <Lozenge appearance="success">Verified {measurement}</Lozenge>
+                      ) : null}
+                    </Inline>
+                  );
+                })}
+                {analysis.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {analysis?.evidenceRows?.length ? (
+            <SectionMessage appearance="information" title="Evidence Stack">
+              <Stack space="space.100">
+                <DynamicTable
+                  head={{
+                    cells: [
+                      { key: 'type', content: 'Type' },
+                      { key: 'ref', content: 'Reference' },
+                      { key: 'ver', content: 'Version' },
+                      { key: 'val', content: 'Extracted Value' },
+                      { key: 'status', content: 'Authority' },
+                    ],
+                  }}
+                  rows={analysis.evidenceRows.map((row) => ({
+                    key: row.marker,
+                    cells: [
+                      { key: 'type', content: <Text>{row.type}</Text> },
+                      {
+                        key: 'ref',
+                        content: row.restricted ? (
+                          <Text>restricted source</Text>
+                        ) : row.href ? (
+                          <Link href={row.href}>
+                            {row.isOverridden ? <Strike>{row.reference}</Strike> : row.reference}
+                          </Link>
+                        ) : (
+                          <Text>{row.isOverridden ? <Strike>{row.reference}</Strike> : row.reference}</Text>
+                        ),
+                      },
+                      { key: 'ver', content: <Text>{row.versionOrDate}</Text> },
+                      {
+                        key: 'val',
+                        content: <Text>{row.isOverridden ? <Strike>{row.extractedValue}</Strike> : row.extractedValue}</Text>,
+                      },
+                      {
+                        key: 'status',
+                        content: row.restricted ? (
+                          <Lozenge appearance="removed">Restricted Source</Lozenge>
+                        ) : row.isGoverning ? (
+                          <Lozenge appearance="success">Governing</Lozenge>
+                        ) : (
+                          <Lozenge appearance="default">Superseded</Lozenge>
+                        ),
+                      },
+                    ],
+                  }))}
+                />
+                {analysis.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
+              </Stack>
+            </SectionMessage>
+          ) : analysis?.governingSource ? (
+            <SectionMessage appearance="information" title="Governing Authority & Citations">
+              <Stack space="space.050">
+                <Text>Governing: {analysis.governingSource}</Text>
+                {analysis.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
+                {analysis.overriddenSources?.length ? (
+                  <Text>Superseded: {analysis.overriddenSources.join(', ')}</Text>
+                ) : null}
                 {analysis.verifiedCitations?.map((citation) => (
                   <Text key={citation.marker}>
-                    Source: {citation.title} ({citation.sourceType === 'jira'
-                      ? citation.issueKey
-                      : `Confluence version ${citation.versionNumber}`})
+                    [{citation.marker}] {citation.title} ({citation.sourceType === 'jira'
+                      ? `Jira ${citation.issueKey}`
+                      : `Confluence v${citation.versionNumber}`})
                   </Text>
                 ))}
               </Stack>
-            ) : null}
-          </Stack>
-        </SectionMessage>
+            </SectionMessage>
+          ) : null}
+
+          {analysis?.discrepancy?.hasDiscrepancy && analysis.discrepancy.rows?.length ? (
+            <SectionMessage appearance="warning" title="Detected Value Discrepancy">
+              <Stack space="space.100">
+                <DynamicTable
+                  head={{
+                    cells: [
+                      { key: 'source', content: 'Source' },
+                      { key: 'value', content: 'Value' },
+                      { key: 'ver', content: 'Version/Ref' },
+                      { key: 'gov', content: 'Governing?' },
+                    ],
+                  }}
+                  rows={analysis.discrepancy.rows.map((row, idx) => ({
+                    key: `${row.reference}-${idx}`,
+                    cells: [
+                      { key: 'source', content: <Text>{row.reference}</Text> },
+                      {
+                        key: 'value',
+                        content: <Text>{row.convertedValue ? `${row.value} (${row.convertedValue})` : row.value}</Text>,
+                      },
+                      { key: 'ver', content: <Text>{row.versionOrDate}</Text> },
+                      {
+                        key: 'gov',
+                        content: row.governing
+                          ? <Lozenge appearance="success">Governing</Lozenge>
+                          : <Text>No</Text>,
+                      },
+                    ],
+                  }))}
+                />
+                {analysis.discrepancy.summary ? <Text>{analysis.discrepancy.summary}</Text> : null}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {analysis?.matchedPrecedents?.filter((p) => !dismissedPrecedents.includes(p.issueKey)).length ? (
+            <SectionMessage appearance="discovery" title="Similar Approved Rulings (Review Before Reusing)">
+              <Stack space="space.100">
+                {analysis.matchedPrecedents
+                  .filter((p) => !dismissedPrecedents.includes(p.issueKey))
+                  .map((precedent) => (
+                    <Stack key={precedent.issueKey} space="space.050">
+                      <Inline space="space.100">
+                        <Link href={`/browse/${precedent.issueKey}`}>{precedent.issueKey}</Link>
+                        {precedent.stale ? (
+                          <Lozenge appearance="moved">Source updated since this ruling</Lozenge>
+                        ) : null}
+                      </Inline>
+                      <Text>{precedent.answer}</Text>
+                      <Text>
+                        Approved by: {precedent.approvedBy ?? 'Reviewer'} | Date: {precedent.approvedAt ?? '—'}
+                      </Text>
+                      <Text>{precedent.reviewNote}</Text>
+                      <Button
+                        appearance="subtle"
+                        onClick={() => setDismissedPrecedents((prev) => [...prev, precedent.issueKey])}
+                      >
+                        Dismiss Suggestion
+                      </Button>
+                    </Stack>
+                  ))}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {analysis?.suggestedReviewer ? (
+            <SectionMessage appearance="information" title="Suggested Reviewer">
+              <Stack space="space.100">
+                <Text>
+                  Reviewer: {analysis.suggestedReviewer.displayName} (
+                  {analysis.suggestedReviewer.source === 'teamwork-graph'
+                    ? 'Teamwork Graph'
+                    : 'Jira history (graph returned no data)'}
+                  )
+                </Text>
+                {analysis.suggestedReviewer.reasons?.map((reason, index) => (
+                  <Text key={index}>• {reason}</Text>
+                ))}
+                {!isReplied && !publishing ? (
+                  <ButtonGroup>
+                    <Button isDisabled={busy} onClick={handleAssignReviewer}>
+                      {analysis.assignedReviewer?.accountId === analysis.suggestedReviewer.accountId
+                        ? 'Assigned to Reviewer'
+                        : 'Assign Reviewer'}
+                    </Button>
+                    <Button appearance="subtle" isDisabled={busy} onClick={handleSuggestReviewer}>
+                      Re-check Routing
+                    </Button>
+                  </ButtonGroup>
+                ) : null}
+              </Stack>
+            </SectionMessage>
+          ) : awaitingReview ? (
+            <Button isDisabled={busy} onClick={handleSuggestReviewer}>
+              {busy ? 'Routing...' : 'Suggest Reviewer'}
+            </Button>
+          ) : null}
+
+          {(awaitingReview || publishing) && (analysis?.draft || analysis?.pendingOfficialReply) ? (
+            <Stack space="space.100">
+              <Heading size="small">Human Review & Official Reply</Heading>
+              <TextArea
+                label={publishing ? 'Saved official reply (resume publishing)' : 'Verified draft (edit before publishing)'}
+                value={draftEdit}
+                isDisabled={publishing}
+                onChange={(event) => setDraftEdit(event.target.value)}
+                minimumRows={4}
+              />
+              <Button
+                appearance="primary"
+                isDisabled={busy || !draftEdit.trim() || data?.canApprove !== true}
+                onClick={handleApproveAndPublish}
+              >
+                {busy ? 'Publishing...' : publishing ? 'Resume Publish' : 'Approve & Publish Official Reply'}
+              </Button>
+              {data?.canApprove !== true ? (
+                <Text>Only the assigned reviewer can publish this official reply.</Text>
+              ) : null}
+            </Stack>
+          ) : null}
+
+          {isReplied && analysis?.officialReply ? (
+            <SectionMessage appearance="success" title="Published Official Reply">
+              <Stack space="space.050">
+                <Text>{analysis.officialReply}</Text>
+                {analysis.approvedAt ? (
+                  <Text>Approved and published at {analysis.approvedAt}</Text>
+                ) : null}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+        </Stack>
       ) : data ? (
         <Text>{data.note ?? 'Not yet analyzed — run Analyze RFI.'}</Text>
       ) : null}
-      {needsClarification ? (
-        <Stack space="space.100">
-          <Textfield
-            label="Clarification"
-            value={clarification}
-            onChange={(event) => setClarification(event.target.value)}
-          />
-          <Button
-            appearance="primary"
-            isDisabled={busy || !clarification.trim()}
-            onClick={submitClarification}
-          >
-            {busy ? 'Submitting...' : 'Submit clarification'}
+
+      <ButtonGroup>
+        {!isReplied && !publishing ? (
+          <Button appearance={record ? 'default' : 'primary'} isDisabled={busy || !data} onClick={queueAnalysis}>
+            {busy ? 'Working...' : 'Analyze RFI'}
           </Button>
-        </Stack>
-      ) : null}
-      <Button appearance="primary" isDisabled={busy || !data} onClick={queueAnalysis}>
-        {busy ? 'Queueing...' : 'Analyze RFI'}
-      </Button>
-      <Button isDisabled={busy || !data} onClick={() => {
-        setNotice('');
-        refresh().catch((loadError) => setError(loadError.message));
-      }}>
-        Refresh
-      </Button>
+        ) : null}
+        <Button
+          isDisabled={busy || !data}
+          onClick={() => {
+            setNotice('');
+            refresh().catch((loadError) => setError(loadError.message));
+          }}
+        >
+          Refresh
+        </Button>
+      </ButtonGroup>
     </Stack>
   );
 };
@@ -133,5 +580,5 @@ const App = () => {
 ForgeReconciler.render(
   <React.StrictMode>
     <App />
-  </React.StrictMode>
+  </React.StrictMode>,
 );

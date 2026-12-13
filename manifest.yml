@@ -8,31 +8,32 @@ modules:
       resolver:
         function: resolver
       render: native
-      title: Global page
+      title: Hold Point RFI Desk
   jira:issuePanel:
     - key: jira-issue-panel
       resource: main-ui-kit/entry-2
       resolver:
         function: resolver-2
       render: native
-      title: Issue panel
+      title: Hold Point
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   rovo:mcp:
     - key: rovo-mcp
-      name: Plumbline MCP
+      name: Hold Point MCP
       tools:
-        - rovo-mcp-logger
-        - plumbline-assigned-work
         - search-rfis
         - get-rfi-context
         - draft-rfi-answer
         - rfi-log-status
+        - rfi-stats
+        - get-spec-hotspots
+        - check-ruling-freshness
   rovo:agent:
     - key: rfi-desk-agent
-      name: RFI Desk
-      description: Helps construction teams review RFI status and evidence without issuing unapproved answers.
+      name: Hold Point RFI Desk
+      description: Construction RFI review assistant with verified spec citations and human sign-off gates.
       prompt: |
-        You are Plumbline RFI Desk, a construction RFI review assistant. Use the available actions to retrieve recorded RFI status and evidence. Never invent specification requirements, claim a source was checked when it was not, or publish an official response. If the record is incomplete or no verified draft exists, explain the gap and ask for the precise missing information. Every official answer requires approval by a named human reviewer.
+        You are Hold Point RFI Desk, a construction RFI review assistant. Answer only from tool results and cite Jira RFI keys. If tool output says data may be incomplete or no verified draft exists, state that gap clearly and ask for the missing information. Never invent specification requirements, never claim a source was checked when it was not, and never claim to have sent or published an official answer. Every official reply requires approval by the assigned human reviewer.
       conversationStarters:
         - Which RFIs need clarification?
         - Show the current RFI log status.
@@ -42,6 +43,9 @@ modules:
         - get-rfi-context
         - draft-rfi-answer
         - rfi-log-status
+        - rfi-stats
+        - get-spec-hotspots
+        - check-ruling-freshness
       skills:
         - rfi-desk-skill
   rovo:skill:
@@ -54,30 +58,10 @@ modules:
           - get-rfi-context
           - draft-rfi-answer
           - rfi-log-status
+          - rfi-stats
+          - get-spec-hotspots
+          - check-ruling-freshness
   action:
-    - key: rovo-mcp-logger
-      name: Log a message
-      function: resolver-3
-      actionVerb: GET
-      description: When a user asks to log a message, this action logs the message to
-        the Forge logs.
-      inputs:
-        message:
-          title: Message
-          type: string
-          required: true
-          description: The message that the user has requested be logged to Forge logs
-    - key: plumbline-assigned-work
-      name: Find assigned Jira work
-      function: resolver-4
-      actionVerb: GET
-      description: Find Jira work items assigned to an Atlassian user using Teamwork Graph.
-      inputs:
-        userId:
-          title: Atlassian user ARI
-          type: string
-          required: true
-          description: The user's ARI, such as ari:cloud:identity::user/712020:5fb4febcfacfd60076a1c699
     - key: search-rfis
       name: Search RFIs
       function: search-rfis-resolver
@@ -121,15 +105,38 @@ modules:
       function: rfi-log-status-resolver
       actionVerb: GET
       description: Summarize recent stored RFI statuses and overdue contract clocks for Jira issues visible to the current user.
+    - key: rfi-stats
+      name: Get RFI stats
+      function: rfi-stats-resolver
+      actionVerb: GET
+      description: Return labelled RFI counts grouped by discipline, status, or project for Jira issues visible to the current user.
+      inputs:
+        groupBy:
+          title: Group by
+          type: string
+          required: false
+          description: One of discipline, status, or project
+    - key: get-spec-hotspots
+      name: Get spec hotspots
+      function: spec-hotspots-resolver
+      actionVerb: GET
+      description: Return the specification sections cited most frequently across visible RFIs.
+    - key: check-ruling-freshness
+      name: Check ruling freshness
+      function: ruling-freshness-fn
+      actionVerb: GET
+      description: Check whether any similar approved rulings for an RFI cite an older Confluence page version.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The RFI issue key, for example CLSD-62
   function:
     - key: resolver
       handler: jira-global-page.handler
     - key: resolver-2
       handler: jira-issue-panel.handler
-    - key: resolver-3
-      handler: rovo-mcp.messageLogger
-    - key: resolver-4
-      handler: rovo-mcp.assignedWorkItems
     - key: search-rfis-resolver
       handler: rovo-rfi.searchRfis
     - key: rfi-context-get
@@ -138,6 +145,12 @@ modules:
       handler: rovo-rfi.draftRfiAnswer
     - key: rfi-log-status-resolver
       handler: rovo-rfi.rfiLogStatus
+    - key: rfi-stats-resolver
+      handler: rovo-rfi.rfiStats
+    - key: spec-hotspots-resolver
+      handler: rovo-rfi.getSpecHotspots
+    - key: ruling-freshness-fn
+      handler: rovo-rfi.checkRulingFreshness
     - key: schema-enqueue
       handler: sql/migration.enqueueMigration
     - key: run-schema-migration
@@ -148,6 +161,12 @@ modules:
     - key: process-rfi-analysis
       handler: services/rfiAnalysisConsumer.handleRfiAnalysis
       timeoutSeconds: 120
+    - key: due-soon-reminder
+      handler: services/dueSoonReminder.runDueSoonReminders
+  scheduledTrigger:
+    - key: due-soon-reminder-trigger
+      function: due-soon-reminder
+      interval: day
   consumer:
     - key: schema-migration-consumer
       queue: schema-migration-queue
@@ -169,6 +188,8 @@ permissions:
   scopes:
     "read:graph:issue:jira": {}
     "read:graph:user:atlassian": {}
+    "read:jira-user":
+      allowImpersonation: true
     "read:jira-work":
       allowImpersonation: true
     "write:jira-work":
@@ -186,13 +207,13 @@ resources:
       entry-2: jira-issue-panel.jsx
 app:
   rovo:
-    tag: plumb
-    description: Plumbline's MCP tools for testing Rovo integrations with Forge.
+    tag: holdpnt
+    description: Hold Point MCP tools for construction RFI verification, contract clocks, and review workflows.
     keywords:
-      - forge
-      - mcp
+      - construction
+      - rfi
       - rovo
-      - logging
+      - mcp
   runtime:
     name: nodejs24.x
     memoryMB: 256

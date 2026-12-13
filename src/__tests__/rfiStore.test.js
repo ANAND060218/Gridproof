@@ -6,7 +6,7 @@ jest.mock('../sql/migration', () => ({
 }));
 
 import { sql } from '@forge/sql';
-import { listRfiRecords } from '../services/rfiStore';
+import { listRfiRecords, listSampleRfiRecords } from '../services/rfiStore';
 
 describe('listRfiRecords', () => {
   beforeEach(() => {
@@ -28,5 +28,27 @@ describe('listRfiRecords', () => {
   it('rejects limits outside the supported range', async () => {
     await expect(listRfiRecords(26)).rejects.toThrow('between 1 and 25');
     expect(sql.prepare).not.toHaveBeenCalled();
+  });
+
+  it('finds sample analyses independently of the seeded-resource tracker', async () => {
+    const execute = jest.fn().mockResolvedValue({
+      rows: [{
+        issue_key: 'CLSD-17',
+        status: 'awaiting_clarification',
+        analysis_json: '{"sample":true}',
+        updated_at: '2026-12-11 10:00:00',
+      }],
+    });
+    const query = { bindParams: jest.fn().mockReturnThis(), execute };
+    sql.prepare.mockReturnValue(query);
+
+    await expect(listSampleRfiRecords()).resolves.toEqual([
+      expect.objectContaining({ issue_key: 'CLSD-17', analysis: { sample: true } }),
+    ]);
+
+    expect(sql.prepare).toHaveBeenCalledWith(
+      'SELECT issue_key, status, analysis_json, updated_at FROM rfi_records WHERE analysis_json LIKE ?',
+    );
+    expect(query.bindParams).toHaveBeenCalledWith('%"sample":true%');
   });
 });

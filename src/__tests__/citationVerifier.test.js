@@ -1,4 +1,4 @@
-import { verifyDraftCitations } from '../services/citationVerifier';
+import { extractMeasurementFacts, verifyDraftCitations } from '../services/citationVerifier';
 
 describe('verifyDraftCitations', () => {
   const citations = [{
@@ -70,5 +70,38 @@ describe('verifyDraftCitations', () => {
       sourceType: 'jira',
       issueKey: 'CLSD-42',
     });
+  });
+
+  it('rejects substring measurement matches like 5 mm, 25 mm, or 5 MPa against 225 mm / 35 MPa', () => {
+    expect(verifyDraftCitations('Use a 5 mm slab [SPEC-03-30-00].', citations).verified).toBe(false);
+    expect(verifyDraftCitations('Use a 25 mm slab [SPEC-03-30-00].', citations).verified).toBe(false);
+    expect(verifyDraftCitations('Use 5 MPa concrete [SPEC-03-30-00].', citations).verified).toBe(false);
+  });
+
+  it('does not treat "3 in" in ordinary text as an inch measurement', () => {
+    const facts = extractMeasurementFacts('Level 3 in the server room has 2 n items.');
+    expect(facts).toEqual([]);
+  });
+
+  it('treats 1,200 mm as 1200 mm with default decimalSeparator and 12,5 mm as 12.5 mm with comma separator', () => {
+    const thousandsCitation = [{
+      id: 'SPEC-1',
+      pageId: 'p1',
+      pageTitle: 'Spec',
+      versionNumber: 1,
+      text: 'Provide a 1200 mm clearance.',
+    }];
+    expect(verifyDraftCitations('Provide a 1,200 mm clearance [SPEC-1].', thousandsCitation).verified).toBe(true);
+
+    const commaDecimalCitation = [{
+      id: 'SPEC-2',
+      pageId: 'p2',
+      pageTitle: 'Spec',
+      versionNumber: 1,
+      text: 'Provide a 12,5 mm joint.',
+    }];
+    expect(
+      verifyDraftCitations('Provide a 12,5 mm joint [SPEC-2].', commaDecimalCitation, { decimalSeparator: ',' }).verified,
+    ).toBe(true);
   });
 });

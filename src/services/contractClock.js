@@ -62,6 +62,19 @@ function businessDaysBetween(start, end, holidays, excludedDates = new Set()) {
   return count;
 }
 
+export function normalizeClockEvents(events = []) {
+  return (Array.isArray(events) ? events : []).map((event) => {
+    const rawAt = String(event?.at ?? '').trim();
+    const isoAt = rawAt.includes('T')
+      ? rawAt
+      : `${rawAt.replace(' ', 'T')}Z`;
+    return {
+      type: event.type,
+      at: isoAt,
+    };
+  });
+}
+
 export function addBusinessDays(startDate, businessDays, holidayDates = []) {
   if (!Number.isInteger(businessDays) || businessDays < 0) {
     throw new Error('Business days must be a non-negative integer.');

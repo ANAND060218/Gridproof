@@ -1,4 +1,5 @@
 const SECTION_HEADING = /^\s*(?:section\s+)?(\d{2}\s\d{2}\s\d{2})\s*(?:[—–:-]\s*|\s+)(.+?)\s*$/i;
+const CLAUSE_HEADING = /^\s*(?:clause\s+)?(\d+(?:\.\d+){1,3})\s*(?:[—–:-]\s*|\s+)(.+?)\s*$/i;
 
 function collectText(node, lines) {
   if (!node || typeof node !== 'object') {
@@ -53,7 +54,7 @@ export function chunkSpecPage({ pageId, pageTitle, versionNumber, body }) {
   let current = null;
 
   for (const line of lines) {
-    const match = line.match(SECTION_HEADING);
+    const match = line.match(SECTION_HEADING) ?? line.match(CLAUSE_HEADING);
     if (match) {
       if (current) {
         sections.push(current);

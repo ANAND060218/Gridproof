@@ -1,17 +1,19 @@
 import { Queue } from '@forge/events';
-import { ensureRfiSchema, getRfiRecord } from './rfiStore';
+import { ensureRfiSchema, getAppSettings, getRfiRecord } from './rfiStore';
 import { isRfiIssue } from './rfiAnalysisEngine';
+import { normalizeConfig } from './configService';
 
 const analysisQueue = new Queue({ key: 'rfi-analysis-queue' });
 const COMPLETED_STATUSES = new Set([
   'awaiting_clarification',
   'evidence_pending',
   'awaiting_review',
+  'publishing',
   'approved',
   'replied',
   'ignored',
 ]);
-const FINAL_STATUSES = new Set(['awaiting_review', 'approved', 'replied']);
+const FINAL_STATUSES = new Set(['awaiting_review', 'publishing', 'approved', 'replied']);
 
 export async function enqueueIssueAnalysis(issueKey, { force = false, userId } = {}) {
   if (typeof issueKey !== 'string' || !issueKey.trim()) {
@@ -35,20 +37,29 @@ export async function enqueueIssueAnalysis(issueKey, { force = false, userId } =
   return { queued: true, issueKey, jobId };
 }
 
-export async function enqueueCreatedIssue(event) {
+export async function enqueueCreatedIssue(event, context) {
   if (event?.selfGenerated === true) {
     return { queued: false, reason: 'self-generated' };
   }
 
   const issue = event?.issue;
   const labels = issue?.fields?.labels ?? issue?.labels ?? [];
-  if (labels.includes('plumbline-sample')) {
+  if (labels.some((label) => typeof label === 'string' && label.toLowerCase() === 'plumbline-sample')) {
     return { queued: false, reason: 'sample-data' };
   }
-  if (!isRfiIssue(issue)) {
-    return { queued: false, reason: 'not-an-rfi' };
+
+  const userId = event?.user?.accountId
+    ?? event?.atlassianId
+    ?? context?.principal?.accountId
+    ?? issue?.fields?.reporter?.accountId;
+  if (!userId) {
+    return { queued: false, reason: 'missing-user-identity' };
   }
 
-  const userId = event?.user?.accountId ?? issue?.fields?.reporter?.accountId;
+  await ensureRfiSchema();
+  const config = normalizeConfig(await getAppSettings());
+  if (!isRfiIssue(issue, config)) {
+    return { queued: false, reason: 'not-an-rfi' };
+  }
   return enqueueIssueAnalysis(issue.key, { userId });
 }

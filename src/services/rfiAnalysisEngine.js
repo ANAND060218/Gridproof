@@ -1,12 +1,27 @@
 import { toPlainText } from './adfText';
 
-export function isRfiIssue(issue) {
+export function isRfiIssue(issue, config = null) {
   const fields = issue?.fields ?? {};
+  const projectKey = (fields.project?.key ?? issue?.projectKey ?? '').toLowerCase();
+  const configuredProjects = config?.rfiProjects?.map((key) => key.toLowerCase()) ?? [];
+  if (configuredProjects.length > 0 && !configuredProjects.includes(projectKey)) {
+    return false;
+  }
   const issueType = fields.issuetype?.name ?? issue?.issueType?.name ?? '';
   const summary = fields.summary ?? issue?.summary ?? '';
   const labels = fields.labels ?? issue?.labels ?? [];
-  return /(?:^|\b)rfi(?:\b|[-\s])/i.test(issueType)
-    || labels.some((label) => typeof label === 'string' && /^(?:plumbline-)?rfi$/i.test(label))
+  const configuredTypes = config?.rfiIssueTypes?.map((t) => t.toLowerCase()) ?? [];
+  const configuredLabel = config?.rfiLabel?.toLowerCase();
+
+  const matchesConfiguredType = configuredTypes.length > 0
+    ? configuredTypes.includes(issueType.toLowerCase())
+    : /(?:^|\b)rfi(?:\b|[-\s])/i.test(issueType);
+
+  return matchesConfiguredType
+    || labels.some((label) => typeof label === 'string' && (
+      /^(?:plumbline-)?rfi$/i.test(label)
+      || (configuredLabel && label.toLowerCase() === configuredLabel)
+    ))
     || /^\s*\[?RFI(?:-\d+)?\]?[:\s-]/i.test(summary);
 }
 
@@ -36,21 +51,53 @@ function getUrgency(text) {
   return 'normal';
 }
 
-export function analyzeRfiQuestion({ summary = '', description = '' } = {}) {
+export function getImpactFlags(text) {
+  return {
+    costImpact: /\b(change order|cost|budget|rework|discrepancy|supersede|thickness|relocate|core|sleeve)\b/i.test(text),
+    scheduleImpact: /\b(pour|today|tomorrow|immediately|urgent|critical|crew waiting|work stopped|next week|deadline|schedule)\b/i.test(text),
+  };
+}
+
+const LOCATION_PATTERN = /\b(?:[Gg]rid|[Zz]one|[Aa]rea|[Rr]oom|[Bb]ay|[Cc]olumn|[Ll]evel)\s+(?:[A-Z]{1,3}[- ]?)?\d+[A-Z]?\b/;
+const PREFIXED_DRAWING_PATTERN = /\b(?:Drawing|Dwg|Sheet)\s+([A-Z]{1,3}[- ]?\d{2,}[A-Z]?)\b/g;
+const HYPHEN_DRAWING_PATTERN = /\b([A-Z]{1,3}-\d{2,}[A-Z]?)\b/g;
+
+export function getUnverifiedDrawings(text, { nonDrawingPrefixes = ['RFI', 'CO', 'ASI'] } = {}) {
+  const excluded = new Set(nonDrawingPrefixes.map((p) => p.toUpperCase()));
+  const found = [];
+  for (const match of String(text ?? '').matchAll(PREFIXED_DRAWING_PATTERN)) {
+    found.push(match[1].trim());
+  }
+  for (const match of String(text ?? '').matchAll(HYPHEN_DRAWING_PATTERN)) {
+    found.push(match[1].trim());
+  }
+  const drawings = [...new Set(found)].filter((drawing) => {
+    const prefix = drawing.match(/^([A-Z]+)/)?.[1] ?? '';
+    return !excluded.has(prefix);
+  });
+  return drawings.map((drawing) => ({
+    drawing,
+    note: `Drawing ${drawing} values are reported in the RFI text only; Hold Point did not independently verify the drawing file.`,
+  }));
+}
+
+export function analyzeRfiQuestion({ summary = '', description = '', config = null } = {}) {
   if (typeof summary !== 'string') {
     throw new Error('RFI summary must be a string.');
   }
 
   const questionText = [summary, toPlainText(description)].filter(Boolean).join('\n').trim();
   const missingInformation = [];
+  const nonDrawingPrefixes = config?.nonDrawingPrefixes ?? ['RFI', 'CO', 'ASI'];
+  const drawings = getUnverifiedDrawings(questionText, { nonDrawingPrefixes });
 
   if (!questionText) {
     missingInformation.push('RFI question');
   }
-  if (!/\b(?:grid|zone|area|room|bay|column)\s*(?:[A-Z]{1,3}[- ]?)?\d+[A-Z]?\b/i.test(questionText)) {
+  if (!LOCATION_PATTERN.test(questionText)) {
     missingInformation.push('Exact grid/zone or room location');
   }
-  if (!/\b[A-Z]{1,3}[- ]\d{2,}\b/i.test(questionText)) {
+  if (drawings.length === 0) {
     missingInformation.push('Affected drawing sheet or detail');
   }
 
@@ -66,6 +113,8 @@ export function analyzeRfiQuestion({ summary = '', description = '' } = {}) {
     status: missingInformation.length > 0 ? 'awaiting_clarification' : 'evidence_pending',
     discipline: getDiscipline(questionText),
     urgency: getUrgency(questionText),
+    impactFlags: getImpactFlags(questionText),
+    unverifiedDrawings: drawings,
     questionText,
     missingInformation,
     clarificationQuestion: clarificationQuestions.join(' '),

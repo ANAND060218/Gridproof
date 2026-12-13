@@ -1,3 +1,12 @@
+jest.mock('@forge/api', () => ({
+  __esModule: true,
+  default: { asUser: jest.fn() },
+  route: (strings, ...values) => strings.reduce(
+    (result, part, index) => `${result}${part}${values[index] ?? ''}`,
+    '',
+  ),
+}));
+
 jest.mock('@forge/resolver', () => jest.fn().mockImplementation(() => {
   const handlers = {};
   return {
@@ -10,10 +19,17 @@ jest.mock('@forge/resolver', () => jest.fn().mockImplementation(() => {
 
 jest.mock('../services/rfiStore', () => ({
   ensureRfiSchema: jest.fn(),
+  claimRfiApproval: jest.fn(),
+  getAppSettings: jest.fn(),
   getRfiRecord: jest.fn(),
   listClockEvents: jest.fn(),
+  saveApprovedClarification: jest.fn(),
   saveClockEvent: jest.fn(),
   saveRfiAnalysis: jest.fn(),
+}));
+
+jest.mock('../services/reviewerRouter', () => ({
+  suggestReviewer: jest.fn(),
 }));
 
 jest.mock('../services/rfiAnalysisQueue', () => ({
@@ -33,11 +49,17 @@ jest.mock('../services/rfiProperty', () => ({
   syncRfiProperty: jest.fn(),
 }));
 
+import api from '@forge/api';
 import {
   getRfiRecord,
+  claimRfiApproval,
+  getAppSettings,
   listClockEvents,
+  saveApprovedClarification,
+  saveClockEvent,
   saveRfiAnalysis,
 } from '../services/rfiStore';
+import { suggestReviewer } from '../services/reviewerRouter';
 import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
 import { readJiraIssue } from '../services/jiraIssue';
 import { isRfiIssue } from '../services/rfiAnalysisEngine';
@@ -54,8 +76,10 @@ describe('Jira issue panel resolver identity', () => {
       status: 'awaiting_clarification',
       analysis: { clarifications: [] },
     });
+    getAppSettings.mockResolvedValue({});
     listClockEvents.mockResolvedValue([]);
     saveRfiAnalysis.mockResolvedValue(undefined);
+    claimRfiApproval.mockResolvedValue(true);
     syncRfiProperty.mockResolvedValue({});
   });
 
@@ -92,5 +116,227 @@ describe('Jira issue panel resolver identity', () => {
       'CLSD-17',
       { force: true, userId: 'account-123' },
     );
+  });
+
+  it('reports whether the current viewer is the assigned reviewer', async () => {
+    getRfiRecord.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: { assignedReviewer: { accountId: 'reviewer-1' } },
+    });
+    readJiraIssue.mockResolvedValue({ fields: { assignee: { accountId: 'reviewer-1' } } });
+
+    const data = await handler.getRfiPanelData({
+      context: {
+        accountId: 'reviewer-1',
+        extension: { issue: { key: 'CLSD-17' } },
+      },
+    });
+
+    expect(data.canApprove).toBe(true);
+  });
+
+  it('returns the illustrative drawing preview and contract response window', async () => {
+    readJiraIssue.mockResolvedValue({
+      fields: {
+        assignee: { accountId: 'reviewer-1' },
+        attachment: [{
+          filename: 'plumbline-s204-slab-schematic.svg',
+        }],
+      },
+    });
+    listClockEvents.mockResolvedValue([
+      { type: 'started', at: '2026-12-10 10:00:00', details: { responseDays: 5 } },
+    ]);
+
+    const data = await handler.getRfiPanelData({
+      context: {
+        accountId: 'reviewer-1',
+        extension: { issue: { key: 'CLSD-17' } },
+      },
+    });
+
+    expect(readJiraIssue).toHaveBeenCalledWith(
+      'CLSD-17',
+      ['assignee', 'attachment'],
+      'reviewer-1',
+    );
+    expect(data.drawingPreview).toEqual({ filename: 'plumbline-s204-slab-schematic.svg' });
+    expect(data.clockSummary.responseDays).toBe(5);
+  });
+
+  it('publishes an official reply, closes the clock, and saves approved precedent for the assigned reviewer', async () => {
+    const requestJira = jest.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({ id: 'comment-99' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({ id: 'audit-100' }),
+      });
+    api.asUser.mockReturnValue({ requestJira });
+    readJiraIssue.mockResolvedValue({
+      fields: {
+        assignee: { accountId: 'reviewer-1' },
+        project: { key: 'CLSD', projectTypeKey: 'service_desk' },
+      },
+    });
+    getRfiRecord.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: {
+        questionText: 'Drawing S-204 slab thickness at Grid B4',
+        draft: '250 mm governs [CLSD-16].',
+        verifiedCitations: [{ marker: 'CLSD-16', title: 'CO-04', sourceType: 'jira', issueKey: 'CLSD-16' }],
+      },
+    });
+    listClockEvents.mockResolvedValue([{ type: 'started', at: '2026-12-10 10:00:00', details: { responseDays: 5 } }]);
+
+    const result = await handler.approveAndPublishRfi({
+      context: {
+        accountId: 'reviewer-1',
+        extension: { issue: { key: 'CLSD-17' } },
+      },
+      payload: { officialReply: '250 mm governs per CO-04 [CLSD-16].' },
+    });
+
+    expect(result).toMatchObject({
+      published: true,
+      issueKey: 'CLSD-17',
+      status: 'replied',
+      replyMode: 'jsm_public_comment',
+      replyCommentId: 'comment-99',
+      auditCommentId: 'audit-100',
+    });
+    expect(requestJira).toHaveBeenCalledTimes(2);
+    expect(saveClockEvent).toHaveBeenCalledWith(expect.objectContaining({ issueKey: 'CLSD-17', type: 'closed' }));
+    expect(saveApprovedClarification).toHaveBeenCalledWith(expect.objectContaining({
+      issueKey: 'CLSD-17',
+      answer: '250 mm governs per CO-04 [CLSD-16].',
+      approvedBy: 'reviewer-1',
+    }));
+  });
+
+  it('refuses approval when the caller is not the assigned reviewer', async () => {
+    readJiraIssue.mockResolvedValue({
+      fields: {
+        assignee: { accountId: 'reviewer-1' },
+        project: { key: 'CLSD', projectTypeKey: 'service_desk' },
+      },
+    });
+    getRfiRecord.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: {
+        questionText: 'Drawing S-204 slab thickness at Grid B4',
+        draft: '250 mm governs [CLSD-16].',
+      },
+    });
+
+    await expect(handler.approveAndPublishRfi({
+      context: {
+        accountId: 'non-reviewer-99',
+        extension: { issue: { key: 'CLSD-17' } },
+      },
+      payload: { officialReply: '250 mm governs per CO-04 [CLSD-16].' },
+    })).rejects.toThrow('Only the assigned reviewer can approve and publish an official reply.');
+  });
+
+  it('refuses reviewer assignment when caller is not in configured coordinatorGroup', async () => {
+    const requestJira = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ([{ name: 'jira-users' }]),
+    });
+    api.asUser.mockReturnValue({ requestJira });
+    getAppSettings.mockResolvedValue({ coordinatorGroup: 'rfi-coordinators' });
+
+    await expect(handler.assignRfiReviewer({
+      context: {
+        accountId: 'non-coord-1',
+        extension: { issue: { key: 'CLSD-17' } },
+      },
+      payload: { accountId: 'reviewer-1' },
+    })).rejects.toThrow('Only members of coordinator group "rfi-coordinators" can assign reviewers.');
+  });
+
+  it('resumes publishing after the public reply succeeds but the internal audit comment fails', async () => {
+    const requestJira = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ id: 'public-1' }) })
+      .mockResolvedValueOnce({ ok: false, status: 403, text: async () => 'audit not permitted' })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ comments: [], total: 0 }) })
+      .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ id: 'audit-1' }) });
+    api.asUser.mockReturnValue({ requestJira });
+    readJiraIssue.mockResolvedValue({
+      fields: {
+        assignee: { accountId: 'reviewer-1' },
+        project: { key: 'CLSD', projectTypeKey: 'service_desk' },
+      },
+    });
+    const originalRecord = {
+      status: 'awaiting_review',
+      analysis: { draft: 'Answer [CLSD-16].', questionText: 'Question' },
+    };
+    getRfiRecord.mockResolvedValue(originalRecord);
+    listClockEvents.mockResolvedValue([{ type: 'started', at: '2026-12-10 10:00:00', details: { responseDays: 5 } }]);
+    const request = {
+      context: {
+        accountId: 'reviewer-1',
+        extension: { issue: { key: 'CLSD-17' } },
+      },
+      payload: { officialReply: 'Answer [CLSD-16].' },
+    };
+
+    await expect(handler.approveAndPublishRfi(request))
+      .rejects.toThrow('The official reply is already posted; retry to resume publishing.');
+    expect(saveRfiAnalysis).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'publishing',
+      analysis: expect.objectContaining({ replyCommentId: 'public-1' }),
+    }));
+
+    getRfiRecord.mockResolvedValue({
+      status: 'publishing',
+      analysis: {
+        ...originalRecord.analysis,
+        pendingOfficialReply: 'Answer [CLSD-16].',
+        replyCommentId: 'public-1',
+      },
+    });
+    const result = await handler.approveAndPublishRfi(request);
+
+    expect(result.status).toBe('replied');
+    expect(requestJira).toHaveBeenCalledTimes(4);
+    expect(requestJira.mock.calls[2][0]).toContain('/issue/CLSD-17/comment?startAt=0');
+    expect(requestJira.mock.calls[3][0]).toContain('/issue/CLSD-17/comment');
+    expect(saveRfiAnalysis).toHaveBeenLastCalledWith(expect.objectContaining({
+      status: 'replied',
+      analysis: expect.objectContaining({ replyCommentId: 'public-1', auditCommentId: 'audit-1' }),
+    }));
+  });
+
+  it('routes a reviewer and persists the suggestion', async () => {
+    getRfiRecord.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: { discipline: 'structural' },
+    });
+    readJiraIssue.mockResolvedValue({ fields: { project: { key: 'CLSD' }, summary: 'Slab' } });
+    suggestReviewer.mockResolvedValue({
+      accountId: 'eng-1',
+      displayName: 'Priya Structural',
+      openWorkCount: 2,
+      reasons: ['Handled 2 similar structural RFI(s) in CLSD.'],
+      source: 'teamwork-graph',
+    });
+
+    const result = await handler.suggestRfiReviewer({
+      context: {
+        accountId: 'account-123',
+        extension: { issue: { key: 'CLSD-17' } },
+      },
+    });
+
+    expect(result.suggestedReviewer.displayName).toBe('Priya Structural');
+    expect(saveRfiAnalysis).toHaveBeenCalled();
+    expect(syncRfiProperty).toHaveBeenCalledWith('CLSD-17', 'account-123');
   });
 });

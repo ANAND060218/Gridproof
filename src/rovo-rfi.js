@@ -1,19 +1,37 @@
 import api, { route } from '@forge/api';
 import {
   ensureRfiSchema,
+  getAppSettings,
   getRfiRecord,
+  listAllCitations,
+  listApprovedRulings,
   listCitations,
   listClockEvents,
   listRfiRecords,
 } from './services/rfiStore';
-import { summarizeContractClock } from './services/contractClock';
+import { normalizeConfig } from './services/configService';
+import { normalizeClockEvents, summarizeContractClock } from './services/contractClock';
 import { getRfiProperty } from './services/rfiProperty';
 
 const MAX_RESULTS = 10;
 const MAX_SEARCH_CANDIDATES = 25;
 
 async function searchRfiIssueCandidates() {
-  const jql = 'summary ~ "RFI" OR labels in ("rfi", "plumbline-rfi", "plumbline-sample") ORDER BY updated DESC';
+  let rawSettings = {};
+  if (typeof getAppSettings === 'function') {
+    try {
+      rawSettings = (await getAppSettings()) ?? {};
+    } catch {
+      rawSettings = {};
+    }
+  }
+  const settings = normalizeConfig(rawSettings);
+  const projectFilter = settings.rfiProjects?.length
+    ? `project in (${settings.rfiProjects.map((p) => `"${p}"`).join(', ')}) AND `
+    : '';
+  const labels = ['rfi', 'plumbline-rfi', 'plumbline-sample', settings.rfiLabel].filter(Boolean);
+  const labelList = [...new Set(labels)].map((l) => `"${l}"`).join(', ');
+  const jql = `${projectFilter}(summary ~ "RFI" OR labels in (${labelList})) ORDER BY updated DESC`;
   const response = await api.asUser().requestJira(
     route`/rest/api/3/search/jql?jql=${jql}&maxResults=${MAX_SEARCH_CANDIDATES}&fields=summary,project,status,assignee`,
   );
@@ -140,92 +158,203 @@ async function getVisibleRfiContext(issueKey) {
   };
 }
 
+async function withTelemetry(toolName, fn) {
+  const startedAt = Date.now();
+  try {
+    const result = await fn();
+    const durationMs = Date.now() - startedAt;
+    console.log(`[Plumbline MCP] ${toolName} completed in ${durationMs}ms`);
+    return result;
+  } catch (error) {
+    const durationMs = Date.now() - startedAt;
+    console.log(`[Plumbline MCP] ${toolName} failed in ${durationMs}ms: ${error.message}`);
+    if (/401|403|consent|unauthorized|forbidden/i.test(error.message ?? '')) {
+      throw new Error(
+        `Plumbline tool "${toolName}" requires user consent or Jira/Confluence access. Check Atlassian Administration -> Connected apps -> Plumbline -> Tools and re-authorize.`,
+      );
+    }
+    throw error;
+  }
+}
+
 export async function searchRfis(payload = {}) {
-  const { status, discipline } = payload;
-  if (status !== undefined && typeof status !== 'string') {
-    throw new Error('The status filter must be a string.');
-  }
-  if (discipline !== undefined && typeof discipline !== 'string') {
-    throw new Error('The discipline filter must be a string.');
-  }
+  return withTelemetry('search-rfis', async () => {
+    const { status, discipline } = payload;
+    if (status !== undefined && typeof status !== 'string') {
+      throw new Error('The status filter must be a string.');
+    }
+    if (discipline !== undefined && typeof discipline !== 'string') {
+      throw new Error('The discipline filter must be a string.');
+    }
 
-  await ensureRfiSchema();
-  const { entries, inaccessibleCount } = await findVisibleRfiRecords();
-  const items = entries.filter(({ record }) =>
-    (!status || record.status.toLowerCase().includes(status.toLowerCase()))
-    && (!discipline || record.analysis?.discipline?.toLowerCase().includes(discipline.toLowerCase())),
-  ).slice(0, MAX_RESULTS).map(({ record, issue }) => formatRecord(record, issue));
+    await ensureRfiSchema();
+    const { entries, inaccessibleCount } = await findVisibleRfiRecords();
+    const items = entries.filter(({ record }) =>
+      (!status || record.status.toLowerCase().includes(status.toLowerCase()))
+      && (!discipline || record.analysis?.discipline?.toLowerCase().includes(discipline.toLowerCase())),
+    ).slice(0, MAX_RESULTS).map(({ record, issue }) => formatRecord(record, issue));
 
-  return {
-    items,
-    inaccessibleCount,
-    ...(inaccessibleCount > 0
-      ? { note: 'Some stored records were omitted because the current user cannot access those Jira issues.' }
-      : {}),
-  };
+    return {
+      items,
+      inaccessibleCount,
+      note: [
+        inaccessibleCount > 0
+          ? 'Some stored records were omitted because the current user cannot access those Jira issues.'
+          : null,
+        'Search checks up to 25 recent Jira candidates and returns at most 10 visible matches.',
+      ].filter(Boolean).join(' '),
+    };
+  });
 }
 
 export async function getRfiContext(payload = {}) {
-  return getVisibleRfiContext(payload.issueKey);
+  return withTelemetry('get-rfi-context', () => getVisibleRfiContext(payload.issueKey));
 }
 
 export async function draftRfiAnswer(payload = {}) {
-  const context = await getVisibleRfiContext(payload.issueKey);
-  const analysis = context.record?.analysis;
-  if (
-    context.record?.status !== 'awaiting_review'
-    || analysis?.evidenceComplete !== true
-    || typeof analysis?.draft !== 'string'
-    || analysis.draft.length === 0
-  ) {
+  return withTelemetry('draft-rfi-answer', async () => {
+    const context = await getVisibleRfiContext(payload.issueKey);
+    const analysis = context.record?.analysis;
+    if (
+      context.record?.status !== 'awaiting_review'
+      || analysis?.evidenceComplete !== true
+      || typeof analysis?.draft !== 'string'
+      || analysis.draft.length === 0
+    ) {
+      return {
+        issueKey: context.issue.issueKey,
+        ready: false,
+        status: context.record?.status ?? 'not_analyzed',
+        missingInformation: analysis?.missingInformation ?? [],
+        note: context.note
+          ?? 'No verified draft is available. Plumbline will not invent or publish an answer without evidence and reviewer approval.',
+      };
+    }
+
     return {
       issueKey: context.issue.issueKey,
-      ready: false,
-      status: context.record?.status ?? 'not_analyzed',
-      missingInformation: analysis?.missingInformation ?? [],
-      note: context.note
-        ?? 'No verified draft is available. Plumbline will not invent or publish an answer without evidence and reviewer approval.',
+      ready: true,
+      draft: analysis.draft,
+      citations: analysis.verifiedCitations?.length
+        ? analysis.verifiedCitations
+        : context.citations.filter((citation) => citation.verified),
+      status: context.record.status,
     };
-  }
-
-  return {
-    issueKey: context.issue.issueKey,
-    ready: true,
-    draft: analysis.draft,
-    citations: analysis.verifiedCitations?.length
-      ? analysis.verifiedCitations
-      : context.citations.filter((citation) => citation.verified),
-    status: context.record.status,
-  };
+  });
 }
 
 export async function rfiLogStatus() {
-  await ensureRfiSchema();
-  const { entries, inaccessibleCount } = await findVisibleRfiRecords();
-  const visible = entries.slice(0, MAX_RESULTS);
-  const statusCounts = {};
-  let overdueCount = 0;
+  return withTelemetry('rfi-log-status', async () => {
+    await ensureRfiSchema();
+    const { entries, inaccessibleCount } = await findVisibleRfiRecords();
+    const visible = entries.slice(0, MAX_RESULTS);
+    const statusCounts = {};
+    let overdueCount = 0;
 
-  for (const { record, clockEvents: events } of visible) {
-    statusCounts[record.status] = (statusCounts[record.status] ?? 0) + 1;
-    const start = events.find((event) => event.type === 'started');
-    if (start?.details?.responseDays) {
-      const clock = summarizeContractClock({
-        events: events.map(({ type, at }) => ({ type, at })),
-        responseDays: start.details.responseDays,
-        holidays: start.details.holidays ?? [],
-      });
-      if (clock.overdue) {
-        overdueCount += 1;
+    for (const { record, clockEvents: events } of visible) {
+      statusCounts[record.status] = (statusCounts[record.status] ?? 0) + 1;
+      const start = events.find((event) => event.type === 'started');
+      if (start?.details?.responseDays) {
+        try {
+          const clock = summarizeContractClock({
+            events: normalizeClockEvents(events),
+            responseDays: start.details.responseDays,
+            holidays: start.details.holidays ?? [],
+          });
+          if (clock.overdue) {
+            overdueCount += 1;
+          }
+        } catch {
+          // Skip malformed clock entries rather than failing the summary
+        }
       }
     }
-  }
 
-  return {
-    recordsConsidered: visible.length,
-    statusCounts,
-    overdueCount,
-    inaccessibleCount,
-    note: `Counts cover up to ${MAX_RESULTS} visible RFI records discovered from Jira and stored analysis.`,
-  };
+    return {
+      recordsConsidered: visible.length,
+      statusCounts,
+      overdueCount,
+      inaccessibleCount,
+      note: `Counts cover up to ${MAX_RESULTS} visible RFI records discovered from Jira and stored analysis.`,
+    };
+  });
+}
+
+export async function rfiStats(payload = {}) {
+  return withTelemetry('rfi-stats', async () => {
+    const groupBy = ['discipline', 'status', 'project'].includes(payload.groupBy)
+      ? payload.groupBy
+      : 'discipline';
+    await ensureRfiSchema();
+    const { entries, inaccessibleCount } = await findVisibleRfiRecords();
+    const counts = new Map();
+    for (const { record, issue } of entries) {
+      const label = groupBy === 'status'
+        ? record.status
+        : groupBy === 'project'
+          ? (issue.fields?.project?.key ?? 'unknown')
+          : (record.analysis?.discipline ?? 'unclassified');
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return {
+      groupBy,
+      buckets: [...counts.entries()].map(([label, count]) => ({ label, count })),
+      totalVisible: entries.length,
+      inaccessibleCount,
+      ...(inaccessibleCount > 0 ? { note: 'Some records were omitted; results may be incomplete.' } : {}),
+    };
+  });
+}
+
+export async function getSpecHotspots() {
+  return withTelemetry('get-spec-hotspots', async () => {
+    await ensureRfiSchema();
+    const { entries, inaccessibleCount } = await findVisibleRfiRecords();
+    const visibleKeys = new Set(entries.map(({ record }) => record.issue_key));
+    const allCitations = await listAllCitations(100);
+    const map = new Map();
+    for (const citation of allCitations) {
+      if (!visibleKeys.has(citation.issueKey)) {
+        continue;
+      }
+      const key = `${citation.sectionNumber}::${citation.pageTitle}`;
+      const cur = map.get(key) ?? {
+        sectionNumber: citation.sectionNumber,
+        pageTitle: citation.pageTitle,
+        count: 0,
+        issues: [],
+      };
+      cur.count += 1;
+      if (!cur.issues.includes(citation.issueKey)) {
+        cur.issues.push(citation.issueKey);
+      }
+      map.set(key, cur);
+    }
+    return {
+      hotspots: [...map.values()].sort((a, b) => b.count - a.count).slice(0, 10),
+      inaccessibleCount,
+    };
+  });
+}
+
+export async function checkRulingFreshness(payload = {}) {
+  return withTelemetry('check-ruling-freshness', async () => {
+    const context = await getVisibleRfiContext(payload.issueKey);
+    const rulings = await listApprovedRulings(25);
+    const specPageId = context.record?.analysis?.specPageId;
+    const specVersion = context.record?.analysis?.specVersion;
+    const matched = context.record?.analysis?.matchedPrecedents ?? [];
+    const staleCount = matched.filter((p) => p.stale).length;
+    return {
+      issueKey: context.issue.issueKey,
+      specPageId: specPageId ?? null,
+      specVersion: specVersion ?? null,
+      matchedPrecedentsCount: matched.length,
+      staleCount,
+      totalStoredRulings: rulings.length,
+      note: staleCount > 0
+        ? `${staleCount} similar approved ruling(s) cite an older specification version; review before reusing.`
+        : 'No stale ruling conflicts detected for this RFI.',
+    };
+  });
 }

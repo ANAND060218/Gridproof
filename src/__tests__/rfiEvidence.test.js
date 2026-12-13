@@ -7,12 +7,24 @@ jest.mock('@forge/api', () => ({
   ),
 }));
 
+jest.mock('../services/rfiStore', () => ({
+  listSpecChunks: jest.fn(),
+}));
+
+jest.mock('../services/confluencePages', () => ({
+  listConfluencePagesInSpace: jest.fn(),
+}));
+
 import api from '@forge/api';
+import { listSpecChunks } from '../services/rfiStore';
+import { listConfluencePagesInSpace } from '../services/confluencePages';
 import { retrieveRfiEvidence } from '../services/rfiEvidence';
 
 const specPage = {
   id: 'page-1',
   title: 'Project Spec Book',
+  status: 'current',
+  spaceId: 'space-1',
   version: { number: 4 },
   body: {
     atlas_doc_format: {
@@ -45,6 +57,9 @@ describe('retrieveRfiEvidence', () => {
     jest.clearAllMocks();
     api.asUser.mockReturnValue({ requestConfluence, requestJira });
     requestConfluence.mockResolvedValue(response(specPage));
+    requestJira.mockResolvedValue(response({ total: 0, issues: [] }));
+    listSpecChunks.mockResolvedValue([]);
+    listConfluencePagesInSpace.mockResolvedValue({ pages: [], incomplete: false });
   });
 
   it('pins the verified draft to the current Confluence page version', async () => {
@@ -68,6 +83,92 @@ describe('retrieveRfiEvidence', () => {
       versionNumber: 4,
     });
     expect(result.citations).toHaveLength(1);
+  });
+
+  it('searches configured indexed pages while keeping each citation pinned to its own version', async () => {
+    const firePage = {
+      id: 'page-2',
+      title: 'Firestopping Specification',
+      status: 'current',
+      spaceId: 'space-2',
+      version: { number: 7 },
+      body: {
+        atlas_doc_format: {
+          value: {
+            type: 'doc',
+            content: [
+              {
+                type: 'heading',
+                content: [{ type: 'text', text: '07 84 00 — Firestopping' }],
+              },
+              {
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'Seal firestop penetrations through rated assemblies with a tested system.' }],
+              },
+            ],
+          },
+        },
+      },
+    };
+    requestConfluence.mockImplementation((path) => response(
+      path.includes('/pages/page-2?') ? firePage : specPage,
+    ));
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'How should firestop penetrations through the rated wall be sealed?',
+      projectKey: 'ENG',
+      config: { specPageIds: ['page-1', 'page-2'], units: ['mm'] },
+    });
+
+    expect(result.status).toBe('awaiting_review');
+    expect(result.analysis.specPageId).toBe('page-2');
+    expect(result.analysis.specVersion).toBe(7);
+    expect(result.analysis.verifiedCitations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ pageId: 'page-2', versionNumber: 7, sectionNumber: '07 84 00' }),
+    ]));
+  });
+
+  it('resolves current pages from indexed chunks when the configured space listing is empty', async () => {
+    const indexedPage = { ...specPage, spaceId: 'space-1' };
+    listSpecChunks.mockResolvedValue([{ pageId: 'page-1' }]);
+    requestConfluence.mockImplementation((path) => response(
+      path.includes('/pages/page-1?') ? indexedPage : {},
+    ));
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'Drawing S-204 shows a 200 mm concrete slab at Grid B4, but the spec says 225 mm.',
+      projectKey: 'ENG',
+      config: { targetSpaceId: 'space-1' },
+      userId: 'user-1',
+    });
+
+    expect(listConfluencePagesInSpace).toHaveBeenCalledWith('space-1', 'user-1');
+    expect(listSpecChunks).toHaveBeenCalledWith(200);
+    expect(result.status).toBe('awaiting_review');
+    expect(result.analysis).toMatchObject({
+      specPageId: 'page-1',
+      specVersion: 4,
+      evidenceComplete: true,
+    });
+    expect(result.analysis.incompleteNotices[0]).toContain('Forge SQL spec index');
+  });
+
+  it('does not use an indexed page from outside the configured Confluence space', async () => {
+    listSpecChunks.mockResolvedValue([{ pageId: 'page-2' }]);
+    requestConfluence.mockImplementation((path) => response(
+      path.includes('/pages/page-2?') ? { ...specPage, id: 'page-2', spaceId: 'other-space' } : {},
+    ));
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'Concrete slab thickness at Grid B4.',
+      projectKey: 'ENG',
+      config: { targetSpaceId: 'space-1' },
+      userId: 'user-1',
+    });
+
+    expect(result.status).toBe('evidence_pending');
+    expect(result.analysis.note).toContain('outside the configured space');
+    expect(result.analysis.evidenceComplete).toBe(false);
   });
 
   it('uses an approved, location-matched change order ahead of the specification', async () => {
@@ -103,6 +204,49 @@ describe('retrieveRfiEvidence', () => {
     expect(result.citations).toHaveLength(0);
   });
 
+  it('discovers and applies a location-matched approved change order when the RFI has no preselected key', async () => {
+    requestJira.mockResolvedValue(response({
+      total: 1,
+      issues: [{
+        key: 'ENG-42',
+        fields: {
+          summary: 'CO-04 approved change order for Grid B4',
+          description: 'APPROVED CHANGE ORDER. At Grid B4, supersede the 225 mm slab with a 250 mm slab.',
+          status: { statusCategory: { key: 'done' } },
+        },
+      }],
+    }));
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'Concrete slab thickness at Grid B4, Drawing S-204.',
+      projectKey: 'ENG',
+      existingAnalysis: { specPageId: 'page-1' },
+      userId: 'user-1',
+    });
+
+    expect(result.status).toBe('awaiting_review');
+    expect(result.analysis.governingSource).toContain('CO-04');
+    expect(result.analysis.draft).toContain('250 mm');
+    expect(result.analysis.verifiedCitations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceType: 'jira', issueKey: 'ENG-42' }),
+    ]));
+  });
+
+  it('discloses change-order search failure while keeping the verified specification draft', async () => {
+    requestJira.mockResolvedValue({ ok: false, status: 403, text: async () => 'no project search access' });
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'Concrete slab thickness at Grid B4, Drawing S-204.',
+      projectKey: 'ENG',
+      existingAnalysis: { specPageId: 'page-1' },
+      userId: 'user-1',
+    });
+
+    expect(result.status).toBe('awaiting_review');
+    expect(result.analysis.draft).toContain('225 mm');
+    expect(result.analysis.evidenceNote).toContain('results may be incomplete');
+  });
+
   it('does not treat an unapproved Jira change order as governing', async () => {
     requestJira.mockResolvedValue(response({
       fields: {
@@ -120,7 +264,54 @@ describe('retrieveRfiEvidence', () => {
 
     expect(result.status).toBe('awaiting_review');
     expect(result.analysis.governingSource).toContain('03 30 00');
-    expect(result.analysis.evidenceNote).toContain('not used because Jira does not show it as approved');
+    expect(result.analysis.evidenceNote).toContain('is not in approvedStatusNames');
     expect(result.analysis.draft).not.toContain('250 mm');
+  });
+
+  it('marks similar approved rulings as stale when the cited Confluence page version changed', async () => {
+    const result = await retrieveRfiEvidence({
+      questionText: 'Concrete slab thickness at Grid B4, Drawing S-204.',
+      projectKey: 'ENG',
+      existingAnalysis: { specPageId: 'page-1' },
+      approvedPrecedents: [
+        {
+          issueKey: 'ENG-10',
+          discipline: 'structural',
+          governingSource: '03 30 00',
+          sourcePageId: 'page-1',
+          sourceVersion: 3,
+          question: 'Concrete slab thickness at Grid B2.',
+          answer: 'Use 225 mm concrete slab per Section 03 30 00.',
+          approvedBy: 'reviewer-1',
+          approvedAt: '2026-12-01 10:00:00',
+        },
+      ],
+    });
+
+    expect(result.analysis.matchedPrecedents).toHaveLength(1);
+    expect(result.analysis.matchedPrecedents[0]).toMatchObject({
+      issueKey: 'ENG-10',
+      stale: true,
+    });
+    expect(result.analysis.matchedPrecedents[0].reviewNote).toContain('Source updated since this ruling');
+  });
+
+  it('rejects a change order whose status name is Rejected even if statusCategory is done', async () => {
+    requestJira.mockResolvedValue(response({
+      fields: {
+        summary: 'CO-05 change: Grid B4 slab thickness',
+        description: 'APPROVED CHANGE ORDER CO-05. At Grid B4 only, use a 275 mm slab.',
+        status: { name: 'Rejected', statusCategory: { key: 'done' } },
+      },
+    }));
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'Concrete slab at Grid B4, Drawing S-204.',
+      projectKey: 'ENG',
+      existingAnalysis: { specPageId: 'page-1', changeOrderKey: 'ENG-43' },
+    });
+
+    expect(result.analysis.governingSource).toContain('03 30 00');
+    expect(result.analysis.draft).not.toContain('275 mm');
   });
 });

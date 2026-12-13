@@ -1,37 +1,130 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Button,
+  ButtonGroup,
+  BarChart,
+  DynamicTable,
+  EmptyState,
   Heading,
+  Inline,
+  Link,
+  Lozenge,
   SectionMessage,
+  Select,
   Spinner,
   Stack,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   Text,
+  TextArea,
+  Textfield,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
+const STATUS_APPEARANCE = {
+  awaiting_clarification: 'moved',
+  evidence_pending: 'default',
+  awaiting_review: 'inprogress',
+  approved: 'success',
+  replied: 'success',
+  analysis_failed: 'removed',
+};
+
+const STATUS_LABEL = {
+  awaiting_clarification: 'Awaiting Clarification',
+  evidence_pending: 'Evidence Pending',
+  awaiting_review: 'Awaiting Review',
+  publishing: 'Publishing Official Reply',
+  approved: 'Approved',
+  replied: 'Replied',
+  analysis_failed: 'Failed',
+};
+
+const RFI_TABLE_HEAD = {
+  cells: [
+    { key: 'issueKey', content: 'RFI', isSortable: true },
+    { key: 'summary', content: 'Summary' },
+    { key: 'discipline', content: 'Discipline', isSortable: true },
+    { key: 'status', content: 'Status', isSortable: true },
+    { key: 'ballInCourt', content: 'Ball in Court' },
+    { key: 'clock', content: 'Contract Clock' },
+    { key: 'governing', content: 'Governing Source' },
+  ],
+};
+
+const HOTSPOT_TABLE_HEAD = {
+  cells: [
+    { key: 'section', content: 'Spec Section' },
+    { key: 'page', content: 'Confluence Page' },
+    { key: 'count', content: 'RFIs Cited' },
+    { key: 'issues', content: 'Issues' },
+    { key: 'action', content: 'Action' },
+  ],
+};
+
 const App = () => {
-  const [status, setStatus] = useState(null);
-  const [result, setResult] = useState(null);
+  const [data, setData] = useState(null);
+  const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const refreshStatus = async () => {
-    const nextStatus = await invoke('getSampleProjectStatus');
-    setStatus(nextStatus);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [disciplineFilter, setDisciplineFilter] = useState('all');
+  const [projectFilter, setProjectFilter] = useState('all');
+
+  const [targetProjectKey, setTargetProjectKey] = useState('');
+  const [targetSpaceId, setTargetSpaceId] = useState('');
+  const [rfiIssueTypesText, setRfiIssueTypesText] = useState('rfi, request for information');
+  const [replyMode, setReplyMode] = useState('auto');
+  const [responseDays, setResponseDays] = useState('5');
+  const [healthChecks, setHealthChecks] = useState([]);
+  const [auditCsv, setAuditCsv] = useState('');
+  const [gapTasks, setGapTasks] = useState({});
+
+  const refresh = async () => {
+    const nextData = await invoke('getGlobalPageData');
+    setData(nextData);
+    setTargetProjectKey(nextData?.settings?.targetProjectKey ?? '');
+    setTargetSpaceId(nextData?.settings?.targetSpaceId ?? '');
+    if (Array.isArray(nextData?.settings?.rfiIssueTypes)) {
+      setRfiIssueTypesText(nextData.settings.rfiIssueTypes.join(', '));
+    }
+    setReplyMode(nextData?.settings?.replyMode ?? 'auto');
+    setResponseDays(String(nextData?.settings?.responseDays ?? 5));
   };
 
   useEffect(() => {
-    refreshStatus().catch((loadError) => setError(loadError.message));
+    refresh().catch((loadError) => setError(loadError.message));
   }, []);
 
-  const runAction = async (actionName) => {
+  const runSampleAction = async (actionName) => {
     setBusy(true);
     setError('');
-    setResult(null);
+    setResult('');
     try {
-      const actionResult = await invoke(actionName);
-      setResult(actionResult);
-      await refreshStatus();
+      const payload = actionName === 'loadSampleProject'
+        ? {
+            targetProjectKey: targetProjectKey || null,
+            targetSpaceId: targetSpaceId || null,
+          }
+        : undefined;
+      const actionResult = await invoke(actionName, payload);
+      if (actionResult.testRfiKey) {
+        setResult(
+          `Created ${actionResult.resourceCount} resources in ${actionResult.projectName} (${actionResult.projectKey}). Test RFI: ${actionResult.testRfiKey}; approved change order: ${actionResult.changeOrderKey}.`,
+        );
+      } else {
+        const unconfirmed = actionResult.unconfirmedResources ?? [];
+        setResult(
+          `Removed ${actionResult.removed} recorded sample resources and cleared ${actionResult.clearedAnalyses ?? 0} stored sample analysis record(s).`
+          + (unconfirmed.length > 0
+            ? ` Jira/Confluence returned 404 for ${unconfirmed.length} resource(s); they may be deleted or hidden, so remote removal could not be confirmed.`
+            : ''),
+        );
+      }
+      await refresh();
     } catch (actionError) {
       setError(actionError.message);
     } finally {
@@ -39,46 +132,478 @@ const App = () => {
     }
   };
 
+  const handleSaveSettings = async () => {
+    setBusy(true);
+    setError('');
+    setResult('');
+    try {
+      await invoke('savePlumblineSettings', {
+        targetProjectKey: targetProjectKey || null,
+        targetSpaceId: targetSpaceId || null,
+        rfiProjects: targetProjectKey ? [targetProjectKey] : [],
+        rfiIssueTypes: rfiIssueTypesText.split(',').map((s) => s.trim()).filter(Boolean),
+        replyMode,
+        responseDays,
+      });
+      setResult('Setup wizard configuration saved.');
+      await refresh();
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReindexSpecs = async () => {
+    setBusy(true);
+    setError('');
+    setResult('');
+    try {
+      const res = await invoke('indexConfiguredSpecs');
+      setResult(
+        `Indexed ${res.chunksIndexed} spec section chunk(s) across ${res.pagesIndexed} Confluence page(s).`
+        + (res.incomplete ? ' The 100-page per-space limit was reached; results may be incomplete.' : ''),
+      );
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleHealthCheck = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await invoke('runHealthCheck');
+      setHealthChecks(res.checks ?? []);
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await invoke('exportRfiAuditCsv');
+      setAuditCsv(res.csv ?? '');
+      setResult(`Exported ${res.rowCount ?? 0} RFI row(s) to CSV below.`);
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateSpecGapTask = async (spot) => {
+    setBusy(true);
+    setError('');
+    setResult('');
+    try {
+      const res = await invoke('createSpecGapTask', {
+        sectionNumber: spot.sectionNumber,
+        pageTitle: spot.pageTitle,
+        issueKeys: spot.issues,
+      });
+      setGapTasks((prev) => ({
+        ...prev,
+        [`${spot.sectionNumber}::${spot.pageTitle}`]: res.issueKey,
+      }));
+      setResult(
+        res.duplicate
+          ? `Spec Gap task already exists for Section ${spot.sectionNumber}: ${res.issueKey}.`
+          : `Created Spec Gap task ${res.issueKey} for Section ${spot.sectionNumber}.`,
+      );
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!data) {
+    return (
+      <Stack space="space.200">
+        <Heading size="large">Hold Point RFI Desk</Heading>
+        <Spinner size="medium" />
+      </Stack>
+    );
+  }
+
+  const allRows = data.rows ?? [];
+  const filteredRows = allRows.filter((row) => {
+    if (statusFilter !== 'all' && row.analysisStatus !== statusFilter) {
+      return false;
+    }
+    if (disciplineFilter !== 'all' && row.discipline !== disciplineFilter) {
+      return false;
+    }
+    if (projectFilter !== 'all' && row.projectKey !== projectFilter) {
+      return false;
+    }
+    return true;
+  });
+
+  const tableRows = filteredRows.map((row) => ({
+    key: row.issueKey,
+    cells: [
+      {
+        key: 'issueKey',
+        content: <Link href={`/browse/${row.issueKey}`}>{row.issueKey}</Link>,
+      },
+      {
+        key: 'summary',
+        content: <Text>{row.summary}</Text>,
+      },
+      {
+        key: 'discipline',
+        content: <Lozenge appearance="default">{row.discipline}</Lozenge>,
+      },
+      {
+        key: 'status',
+        content: (
+          <Lozenge appearance={STATUS_APPEARANCE[row.analysisStatus] ?? 'default'}>
+            {STATUS_LABEL[row.analysisStatus] ?? row.analysisStatus}
+          </Lozenge>
+        ),
+      },
+      {
+        key: 'ballInCourt',
+        content: <Text>{row.ballInCourt}</Text>,
+      },
+      {
+        key: 'clock',
+        content: row.clockSummary ? (
+          <Inline space="space.050">
+            <Text>
+              {row.clockSummary.deadlineDate} ({row.clockSummary.elapsedBusinessDays}d)
+            </Text>
+            {row.clockSummary.overdue ? <Lozenge appearance="removed">Overdue</Lozenge> : null}
+          </Inline>
+        ) : (
+          <Text>—</Text>
+        ),
+      },
+      {
+        key: 'governing',
+        content: <Text>{row.governingSource ?? 'Pending'}</Text>,
+      },
+    ],
+  }));
+
+  const hotspotRows = (data.specHotspots ?? []).map((spot) => {
+    const existingTaskKey = gapTasks[`${spot.sectionNumber}::${spot.pageTitle}`];
+    return {
+      key: `${spot.sectionNumber}-${spot.pageTitle}`,
+      cells: [
+        { key: 'section', content: <Text>{spot.sectionNumber}</Text> },
+        { key: 'page', content: <Text>{spot.pageTitle}</Text> },
+        { key: 'count', content: <Lozenge appearance="inprogress">{spot.count}</Lozenge> },
+        { key: 'issues', content: <Text>{spot.issues.join(', ')}</Text> },
+        {
+          key: 'action',
+          content: existingTaskKey ? (
+            <Link href={`/browse/${existingTaskKey}`}>{existingTaskKey}</Link>
+          ) : (
+            <Button isDisabled={busy} onClick={() => handleCreateSpecGapTask(spot)}>
+              Create Design Task
+            </Button>
+          ),
+        },
+      ],
+    };
+  });
+
+  const projectOptions = [
+    { label: 'Auto-select (first service desk / accessible project)', value: '' },
+    ...(data.targets?.projects ?? []).map((project) => ({
+      label: `${project.name} (${project.key})`,
+      value: project.key,
+    })),
+  ];
+
+  const spaceOptions = [
+    { label: 'Auto-select (first accessible Confluence space)', value: '' },
+    ...(data.targets?.spaces ?? []).map((space) => ({
+      label: `${space.name} (${space.key})`,
+      value: space.id,
+    })),
+  ];
+
+  const distinctProjects = [...new Set(allRows.map((row) => row.projectKey).filter(Boolean))];
+  const summary = data.summary ?? {};
+
   return (
-    <Stack space="space.200">
-      <Heading size="large">Plumbline RFI Desk</Heading>
-      <Text>
-        Load original construction sample records into an accessible Jira project and Confluence space.
-        The seeder only removes the Jira issues and page it recorded; it does not delete projects or spaces.
-      </Text>
-      {status ? (
-        <Text>
-          {status.loaded
-            ? `Sample loaded: ${status.resourceCount} recorded Jira/Confluence resources.`
-            : 'No sample project is currently loaded.'}
-        </Text>
-      ) : (
-        <Spinner size="small" />
-      )}
+    <Stack space="space.250">
+      <Inline spread="space.between" alignBlock="center">
+        <Heading size="large">Hold Point RFI Desk</Heading>
+        <Button isDisabled={busy} onClick={() => refresh().catch((e) => setError(e.message))}>
+          Refresh Log
+        </Button>
+      </Inline>
+
       {error ? <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage> : null}
-      {result ? (
-        <SectionMessage appearance="success">
-          <Text>
-            {result.testRfiKey
-              ? `Created ${result.resourceCount} resources in ${result.projectName} (${result.projectKey}). Test RFI: ${result.testRfiKey}; approved change order: ${result.changeOrderKey}.`
-              : `Removed ${result.removed} recorded sample resources.`}
-          </Text>
+      {result ? <SectionMessage appearance="success"><Text>{result}</Text></SectionMessage> : null}
+      {data?.incompleteNotices?.length ? (
+        <SectionMessage appearance="warning" title="Some RFI Log data may be incomplete">
+          <Stack space="space.050">
+            {data.incompleteNotices.map((notice, index) => (
+              <Text key={`${notice}-${index}`}>{notice}</Text>
+            ))}
+          </Stack>
         </SectionMessage>
       ) : null}
-      <Button
-        appearance="primary"
-        isDisabled={busy || !status || status.loaded}
-        onClick={() => runAction('loadSampleProject')}
-      >
-        {busy ? 'Working...' : 'Load Sample Project'}
-      </Button>
-      <Button
-        appearance="danger"
-        isDisabled={busy || !status || !status.loaded}
-        onClick={() => runAction('removeSampleProject')}
-      >
-        Remove Sample
-      </Button>
+
+      <Inline space="space.150">
+        <Lozenge appearance="default">Total RFIs: {summary.total ?? 0}</Lozenge>
+        <Lozenge appearance="moved">Awaiting Clarification: {summary.awaitingClarification ?? 0}</Lozenge>
+        <Lozenge appearance="inprogress">Awaiting Review: {summary.awaitingReview ?? 0}</Lozenge>
+        <Lozenge appearance="success">Replied: {summary.replied ?? 0}</Lozenge>
+        <Lozenge appearance={summary.overdue > 0 ? 'removed' : 'default'}>
+          Overdue: {summary.overdue ?? 0}
+        </Lozenge>
+      </Inline>
+
+      {summary.inaccessibleCount > 0 ? (
+        <Stack space="space.100">
+          {summary.permissionDeniedCount > 0 ? (
+            <SectionMessage appearance="warning">
+              <Text>
+                Jira explicitly denied access to {summary.permissionDeniedCount} stored RFI issue(s) (HTTP 403). Their local records are retained.
+              </Text>
+            </SectionMessage>
+          ) : null}
+          {summary.notFoundOrHiddenCount > 0 ? (
+            <SectionMessage appearance="information">
+              <Text>
+                Jira returned HTTP 404 for {summary.notFoundOrHiddenCount} stored RFI issue(s). Jira may use 404 for deleted issues or issues hidden by permissions, so Plumbline retains their records and does not label them as permission failures.
+              </Text>
+            </SectionMessage>
+          ) : null}
+        </Stack>
+      ) : null}
+
+      <Tabs id="plumbline-global-tabs">
+        <TabList>
+          <Tab>RFI Log</Tab>
+          <Tab>Spec Hotspots</Tab>
+          <Tab>Target Project & Sample</Tab>
+        </TabList>
+
+        <TabPanel>
+          <Stack space="space.200">
+            <Inline space="space.150">
+              <Select
+                label="Status"
+                value={{ label: statusFilter === 'all' ? 'All statuses' : (STATUS_LABEL[statusFilter] ?? statusFilter), value: statusFilter }}
+                options={[
+                  { label: 'All statuses', value: 'all' },
+                  { label: 'Awaiting Clarification', value: 'awaiting_clarification' },
+                  { label: 'Evidence Pending', value: 'evidence_pending' },
+                  { label: 'Awaiting Review', value: 'awaiting_review' },
+                  { label: 'Publishing Official Reply', value: 'publishing' },
+                  { label: 'Analysis Failed', value: 'analysis_failed' },
+                  { label: 'Replied', value: 'replied' },
+                ]}
+                onChange={(option) => setStatusFilter(option?.value ?? 'all')}
+              />
+              <Select
+                label="Discipline"
+                value={{ label: disciplineFilter === 'all' ? 'All disciplines' : disciplineFilter, value: disciplineFilter }}
+                options={[
+                  { label: 'All disciplines', value: 'all' },
+                  { label: 'structural', value: 'structural' },
+                  { label: 'mechanical', value: 'mechanical' },
+                  { label: 'electrical', value: 'electrical' },
+                  { label: 'fire-life-safety', value: 'fire-life-safety' },
+                  { label: 'unclassified', value: 'unclassified' },
+                ]}
+                onChange={(option) => setDisciplineFilter(option?.value ?? 'all')}
+              />
+              <Select
+                label="Project"
+                value={{ label: projectFilter === 'all' ? 'All projects' : projectFilter, value: projectFilter }}
+                options={[
+                  { label: 'All projects', value: 'all' },
+                  ...distinctProjects.map((key) => ({ label: key, value: key })),
+                ]}
+                onChange={(option) => setProjectFilter(option?.value ?? 'all')}
+              />
+            </Inline>
+
+            {tableRows.length > 0 ? (
+              <Stack space="space.150">
+                <DynamicTable
+                  head={RFI_TABLE_HEAD}
+                  rows={tableRows}
+                  rowsPerPage={15}
+                  defaultPage={1}
+                />
+                <ButtonGroup>
+                  <Button isDisabled={busy} onClick={handleExportCsv}>
+                    Export Audit CSV
+                  </Button>
+                  {auditCsv ? (
+                    <Button appearance="subtle" onClick={() => setAuditCsv('')}>
+                      Hide CSV
+                    </Button>
+                  ) : null}
+                </ButtonGroup>
+                {auditCsv ? (
+                  <TextArea
+                    label="Audit CSV (copyable)"
+                    value={auditCsv}
+                    minimumRows={6}
+                    onChange={() => {}}
+                  />
+                ) : null}
+              </Stack>
+            ) : (
+              <EmptyState
+                header="No RFIs match the current filters"
+                description="Load the sample project or create an RFI issue in Jira (e.g. [RFI-12] ...) to see it tracked here."
+              />
+            )}
+          </Stack>
+        </TabPanel>
+
+        <TabPanel>
+          <Stack space="space.200">
+            <Text>
+              Specification sections generating the most RFIs highlight design ambiguities or recurring field questions.
+            </Text>
+            {hotspotRows.length > 0 ? (
+              <Stack space="space.150">
+                <BarChart
+                  title="RFIs by Specification Section"
+                  data={(data.specHotspots ?? []).map((spot) => ({
+                    section: spot.sectionNumber,
+                    count: spot.count,
+                  }))}
+                  xAccessor="section"
+                  yAccessor="count"
+                  height={280}
+                  hideMenu
+                />
+                <DynamicTable head={HOTSPOT_TABLE_HEAD} rows={hotspotRows} rowsPerPage={10} />
+              </Stack>
+            ) : (
+              <EmptyState
+                header="No spec citations recorded yet"
+                description="Analyze an RFI against a Confluence specification page to populate spec hotspot analytics."
+              />
+            )}
+          </Stack>
+        </TabPanel>
+
+        <TabPanel>
+          <Stack space="space.200">
+            <Heading size="medium">Setup Wizard & Target Configuration</Heading>
+            {data.isAdmin === false ? (
+              <SectionMessage appearance="warning">
+                <Text>Read-only view: Jira administrator permission is required to save settings, index specs, or load/remove sample data.</Text>
+              </SectionMessage>
+            ) : null}
+            <Select
+              label="Step 1: Target Jira Project"
+              value={projectOptions.find((option) => option.value === targetProjectKey) ?? projectOptions[0]}
+              options={projectOptions}
+              onChange={(option) => setTargetProjectKey(option?.value ?? '')}
+            />
+            <Textfield
+              label="Step 1b: RFI Issue Type Names (comma-separated)"
+              value={rfiIssueTypesText}
+              onChange={(event) => setRfiIssueTypesText(event.target.value)}
+            />
+            <Select
+              label="Step 2: Target Confluence Spec Space"
+              value={spaceOptions.find((option) => option.value === targetSpaceId) ?? spaceOptions[0]}
+              options={spaceOptions}
+              onChange={(option) => setTargetSpaceId(option?.value ?? '')}
+            />
+            <Select
+              label="Step 3: Official Reply Mode"
+              value={{ label: replyMode, value: replyMode }}
+              options={[
+                { label: 'auto (JSM public comment or Jira comment)', value: 'auto' },
+                { label: 'jsm_public', value: 'jsm_public' },
+                { label: 'jira_comment', value: 'jira_comment' },
+              ]}
+              onChange={(option) => setReplyMode(option?.value ?? 'auto')}
+            />
+            <Textfield
+              label="Step 3b: Default Contract Response Window (business days)"
+              value={responseDays}
+              onChange={(event) => setResponseDays(event.target.value)}
+            />
+            <ButtonGroup>
+              {data.isAdmin !== false ? (
+                <Button appearance="primary" isDisabled={busy} onClick={handleSaveSettings}>
+                  {busy ? 'Saving...' : 'Save Configuration'}
+                </Button>
+              ) : null}
+              {data.isAdmin !== false ? (
+                <Button isDisabled={busy} onClick={handleReindexSpecs}>
+                  Step 4: Re-index Specs
+                </Button>
+              ) : null}
+              <Button isDisabled={busy} onClick={handleHealthCheck}>
+                Run Health Check
+              </Button>
+            </ButtonGroup>
+
+            {healthChecks.length > 0 ? (
+              <SectionMessage appearance="information" title="Site Health Check">
+                <Stack space="space.050">
+                  {healthChecks.map((check) => (
+                    <Inline key={check.name} space="space.100">
+                      <Lozenge appearance={check.ok ? 'success' : 'removed'}>
+                        {check.ok ? 'OK' : 'ISSUE'}
+                      </Lozenge>
+                      <Text>{check.name}: {check.detail}</Text>
+                    </Inline>
+                  ))}
+                </Stack>
+              </SectionMessage>
+            ) : null}
+
+            <Heading size="medium">Sample Project Seeder</Heading>
+            <Text>
+              Load original construction sample records into the selected (or first accessible) Jira project and Confluence space.
+              Remove Sample clears tracked sample records and their Forge SQL analysis. If Jira or Confluence returns 404, the remote resource may be deleted or hidden and cannot be verified.
+            </Text>
+            <Text>
+              {data.sampleStatus?.loaded
+                ? `Sample loaded: ${data.sampleStatus.resourceCount} recorded Jira/Confluence resources.`
+                  + (data.sampleStatus.orphanedRfiRecordCount > 0
+                    ? ` ${data.sampleStatus.orphanedRfiRecordCount} untracked sample analysis record(s) will also be cleared by Remove Sample.`
+                    : '')
+                : 'No sample project is currently loaded.'}
+            </Text>
+            {data.isAdmin !== false ? (
+              <ButtonGroup>
+                <Button
+                  appearance="primary"
+                  isDisabled={busy || data.sampleStatus?.loaded}
+                  onClick={() => runSampleAction('loadSampleProject')}
+                >
+                  {busy ? 'Working...' : 'Load Sample Project'}
+                </Button>
+                <Button
+                  appearance="danger"
+                  isDisabled={busy || !data.sampleStatus?.loaded}
+                  onClick={() => runSampleAction('removeSampleProject')}
+                >
+                  Remove Sample
+                </Button>
+              </ButtonGroup>
+            ) : null}
+          </Stack>
+        </TabPanel>
+      </Tabs>
     </Stack>
   );
 };
@@ -86,5 +611,5 @@ const App = () => {
 ForgeReconciler.render(
   <React.StrictMode>
     <App />
-  </React.StrictMode>
+  </React.StrictMode>,
 );

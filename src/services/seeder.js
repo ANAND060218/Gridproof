@@ -3,15 +3,23 @@ import {
   listSeedResources,
   recordSeedResource,
   deleteRfiData,
+  deleteSpecChunks,
   ensureRfiSchema,
+  getAppSettings,
+  listSampleRfiRecords,
   removeSeedResource,
+  saveApprovedRuling,
   saveClockEvent,
   saveRfiAnalysis,
+  saveAppSettings,
 } from './rfiStore';
 import { syncRfiProperty } from './rfiProperty';
+import { isEligibleHumanUser } from './reviewerRouter';
+import { uploadSampleDrawing } from './sampleDrawing';
 
+// Keep internal sample label stable so Remove Sample cleans up existing seeded resources.
 const SAMPLE_LABEL = 'plumbline-sample';
-const SAMPLE_SPEC_TITLE = 'Plumbline Sample Spec Book';
+const SAMPLE_SPEC_TITLE = 'Hold Point Sample Spec Book';
 
 const HISTORICAL_RFIS = [
   ['Answered RFI-01: Concrete curing protection', 'Approved answer: Maintain moist curing for seven days unless the approved mix submittal requires longer.'],
@@ -24,7 +32,17 @@ const HISTORICAL_RFIS = [
   ['Answered RFI-09: Mechanical equipment housekeeping pad', 'Approved answer: Confirm final dimensions against the approved equipment submittal before forming the pad.'],
   ['Answered RFI-10: Level 2 branch duct conflict', 'Approved answer: Maintain the required access zone and coordinate a revised route with the mechanical engineer.'],
   ['Answered RFI-11: Water pipe penetration through rated wall', 'Approved answer: Use an approved firestop system for the pipe material, size, insulation, and wall rating.'],
+  ['Answered RFI-12: Level 1 slab-on-grade vapor retarder', 'Approved answer: Lap seams 150 mm and tape per Section 03 30 00 before placing concrete.'],
+  ['Answered RFI-13: Fire damper access door framing', 'Approved answer: Provide a 450 x 450 mm rated access door adjacent to the damper per Section 23 05 00.'],
+  ['Answered RFI-14: Post-tensioned slab anchor pocket grout', 'Approved answer: Fill anchor pockets with non-shrink grout meeting 35 MPa strength per Section 03 30 00.'],
+  ['Answered RFI-15: Rated shaft wall perimeter firestop', 'Approved answer: Install listed mineral wool and elastomeric sealant per Section 07 84 00.'],
+  ['Answered RFI-16: Rooftop unit curb vibration isolation', 'Approved answer: Install spring isolators sized for equipment operating weight per Section 23 05 00.'],
 ];
+
+const OVERDUE_REVIEW_RFI = {
+  summary: '[RFI-17] Firestop sealant at Level 2 Shaft B2',
+  description: 'Confirm listed firestop assembly for mixed copper and PVC pipes at Level 2 Shaft Grid B2 on Drawing M-201 against Section 07 84 00.',
+};
 
 const CHANGE_ORDER = {
   summary: 'CO-04 Approved change: Level 3 Server Room Grid B4 slab thickness',
@@ -97,7 +115,32 @@ async function readJson(response, operation) {
   return text ? JSON.parse(text) : null;
 }
 
-async function findSeedTargets() {
+export async function listAccessibleTargets() {
+  const [projectResponse, spacesResponse] = await Promise.all([
+    api.asUser().requestJira(route`/rest/api/3/project/search?maxResults=50`),
+    api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=100`),
+  ]);
+  const [projectPage, spacesPage] = await Promise.all([
+    readJson(projectResponse, 'Finding Jira projects'),
+    readJson(spacesResponse, 'Finding Confluence spaces'),
+  ]);
+
+  const projects = (projectPage.values ?? []).map((project) => ({
+    id: project.id,
+    key: project.key,
+    name: project.name,
+    projectTypeKey: project.projectTypeKey,
+  }));
+  const spaces = (spacesPage.results ?? []).map((space) => ({
+    id: space.id,
+    key: space.key,
+    name: space.name,
+  }));
+
+  return { projects, spaces };
+}
+
+async function findSeedTargets({ targetProjectKey, targetSpaceId } = {}) {
   const [projectResponse, spacesResponse] = await Promise.all([
     api.asUser().requestJira(route`/rest/api/3/project/search?maxResults=50`),
     api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=100`),
@@ -108,11 +151,16 @@ async function findSeedTargets() {
   ]);
 
   const projects = projectPage.values ?? [];
+  const selectedProject = targetProjectKey
+    ? projects.find((candidate) => candidate.key === targetProjectKey)
+    : null;
   const orderedProjects = [
-    ...projects.filter((candidate) => candidate.projectTypeKey === 'service_desk'),
-    ...projects.filter((candidate) => candidate.projectTypeKey !== 'service_desk'),
+    ...(selectedProject ? [selectedProject] : []),
+    ...projects.filter((candidate) => candidate.key !== targetProjectKey && candidate.projectTypeKey === 'service_desk'),
+    ...projects.filter((candidate) => candidate.key !== targetProjectKey && candidate.projectTypeKey !== 'service_desk'),
   ];
-  const space = (spacesPage.results ?? [])[0];
+  const spaces = spacesPage.results ?? [];
+  const space = (targetSpaceId ? spaces.find((candidate) => candidate.id === targetSpaceId) : null) ?? spaces[0];
   if (!orderedProjects.some((candidate) => candidate.key)) {
     throw new Error('No Jira project is available to the current user. Grant project access and retry.');
   }
@@ -170,37 +218,76 @@ async function createConfluenceSpec(spaceId) {
       body: { representation: 'storage', value: specStorage() },
     }),
   });
-  return readJson(response, 'Creating the sample Confluence specification');
+  const createdPage = await readJson(response, 'Creating the sample Confluence specification');
+  const updateResponse = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${createdPage.id}`, {
+    method: 'PUT',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: createdPage.id,
+      status: 'current',
+      title: SAMPLE_SPEC_TITLE,
+      body: { representation: 'storage', value: specStorage() },
+      version: { number: (createdPage.version?.number ?? 1) + 1, message: 'Sample spec revision 2' },
+    }),
+  });
+  return updateResponse.ok
+    ? readJson(updateResponse, 'Updating sample Confluence specification to version 2')
+    : createdPage;
 }
 
-async function createIssue(projectKey, issueTypeId, summary, description) {
+async function findHumanAssignees(projectKey) {
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=10`,
+  );
+  if (!response.ok) {
+    return [];
+  }
+  const users = await response.json();
+  return Array.isArray(users) ? users.filter((user) => isEligibleHumanUser(user)) : [];
+}
+
+function inferSampleDiscipline(text) {
+  if (/firestop|rated wall|fire damper/i.test(text)) {
+    return 'fire-life-safety';
+  }
+  if (/duct|hvac|mechanical|curb|damper|pipe/i.test(text)) {
+    return 'mechanical';
+  }
+  return 'structural';
+}
+
+async function createIssue(projectKey, issueTypeId, summary, description, assigneeAccountId = null, extraLabels = []) {
+  const fields = {
+    project: { key: projectKey },
+    issuetype: { id: issueTypeId },
+    summary,
+    description: adfDocument(description.split('\n')),
+    labels: [...new Set([SAMPLE_LABEL, ...extraLabels])],
+    ...(assigneeAccountId ? { assignee: { accountId: assigneeAccountId } } : {}),
+  };
   const response = await api.asUser().requestJira(route`/rest/api/3/issue`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fields: {
-        project: { key: projectKey },
-        issuetype: { id: issueTypeId },
-        summary,
-        description: adfDocument(description.split('\n')),
-        labels: [SAMPLE_LABEL],
-      },
-    }),
+    body: JSON.stringify({ fields }),
   });
   return readJson(response, `Creating sample Jira issue "${summary}"`);
 }
 
-async function transitionIssueToCompleted(issueKey) {
-  const transitionsResponse = await api.asUser().requestJira(
-    route`/rest/api/3/issue/${issueKey}/transitions`,
-  );
-  const transitionsPage = await readJson(transitionsResponse, `Finding a completion transition for ${issueKey}`);
-  const transition = (transitionsPage.transitions ?? []).find((candidate) =>
-    candidate.to?.statusCategory?.key === 'done'
-    || /^(?:done|resolved|approved|closed)$/i.test(candidate.to?.name ?? ''),
-  );
-  if (!transition) {
-    throw new Error(`Jira has no available completed/approved transition for sample issue ${issueKey}.`);
+async function transitionIssueToCompleted(issueKey, cachedTransitionId = null) {
+  let transitionId = cachedTransitionId;
+  if (!transitionId) {
+    const transitionsResponse = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}/transitions`,
+    );
+    const transitionsPage = await readJson(transitionsResponse, `Finding a completion transition for ${issueKey}`);
+    const transition = (transitionsPage.transitions ?? []).find((candidate) =>
+      candidate.to?.statusCategory?.key === 'done'
+      || /^(?:done|resolved|approved|closed)$/i.test(candidate.to?.name ?? ''),
+    );
+    if (!transition) {
+      throw new Error(`Jira has no available completed/approved transition for sample issue ${issueKey}.`);
+    }
+    transitionId = transition.id;
   }
 
   const response = await api.asUser().requestJira(
@@ -208,13 +295,14 @@ async function transitionIssueToCompleted(issueKey) {
     {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transition: { id: transition.id } }),
+      body: JSON.stringify({ transition: { id: transitionId } }),
     },
   );
   if (!response.ok) {
     const details = await response.text();
     throw new Error(`Completing sample issue ${issueKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
   }
+  return transitionId;
 }
 
 async function deleteExternalResource(resource) {
@@ -223,11 +311,14 @@ async function deleteExternalResource(resource) {
       route`/rest/api/3/issue/${resource.external_id}`,
       { method: 'DELETE' },
     );
-    if (!response.ok && response.status !== 404) {
+    if (response.status === 404) {
+      return { status: 'not_found_or_hidden' };
+    }
+    if (!response.ok) {
       const details = await response.text();
       throw new Error(`Deleting Jira issue ${resource.external_id} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
     }
-    return;
+    return { status: 'deleted' };
   }
 
   if (resource.resource_type === 'confluence_page') {
@@ -235,11 +326,14 @@ async function deleteExternalResource(resource) {
       route`/wiki/api/v2/pages/${resource.external_id}`,
       { method: 'DELETE' },
     );
-    if (!response.ok && response.status !== 404) {
+    if (response.status === 404) {
+      return { status: 'not_found_or_hidden' };
+    }
+    if (!response.ok) {
       const details = await response.text();
       throw new Error(`Deleting Confluence page ${resource.external_id} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
     }
-    return;
+    return { status: 'deleted' };
   }
 
   throw new Error(`Unknown seeded resource type: ${resource.resource_type}.`);
@@ -273,6 +367,9 @@ async function rollbackCreated(created) {
       await deleteExternalResource(resource);
       if (resource.resource_type === 'jira_issue') {
         await deleteRfiData(resource.external_id);
+      } else if (resource.resource_type === 'confluence_page') {
+        await deleteSpecChunks(resource.external_id);
+        await forgetIndexedPage(resource.external_id);
       }
       if (resource.trackerId) {
         await removeSeedResource(resource.trackerId);
@@ -284,17 +381,41 @@ async function rollbackCreated(created) {
   return failures;
 }
 
+async function forgetIndexedPage(pageId) {
+  const settings = await getAppSettings();
+  if (!Array.isArray(settings.specPageIds) || !settings.specPageIds.includes(pageId)) {
+    return;
+  }
+  await saveAppSettings({
+    ...settings,
+    specPageIds: settings.specPageIds.filter((id) => id !== pageId),
+  });
+}
+
 export async function getSampleProjectStatus() {
   await ensureRfiSchema();
-  const resources = await listSeedResources();
+  const [resources, sampleRecords] = await Promise.all([
+    listSeedResources(),
+    listSampleRfiRecords(),
+  ]);
+  const trackedIssueKeys = new Set(
+    resources.filter((resource) => resource.resource_type === 'jira_issue')
+      .map((resource) => resource.external_id),
+  );
   return {
-    loaded: resources.length > 0,
+    loaded: resources.length > 0 || sampleRecords.length > 0,
     resourceCount: resources.length,
+    orphanedRfiRecordCount: sampleRecords.filter((record) => !trackedIssueKeys.has(record.issue_key)).length,
     resources,
   };
 }
 
-export async function loadSampleProject() {
+export async function loadSampleProject({
+  targetProjectKey,
+  targetSpaceId,
+  responseDays = 5,
+  holidays = [],
+} = {}) {
   await ensureRfiSchema();
   const existing = await listSeedResources();
   if (existing.length > 0) {
@@ -304,7 +425,7 @@ export async function loadSampleProject() {
   const created = [];
   let analysisIssueKey = null;
   try {
-    const { projects, space } = await findSeedTargets();
+    const { projects, space } = await findSeedTargets({ targetProjectKey, targetSpaceId });
     const { project, issueType } = await findCreatableProject(projects);
     const specPage = await createTrackedResource({
       resourceType: 'confluence_page',
@@ -312,25 +433,139 @@ export async function loadSampleProject() {
       created,
     });
 
-    const historicalIssues = [];
-    for (const [summary, description] of HISTORICAL_RFIS) {
-      const issue = await createTrackedResource({
-        resourceType: 'jira_issue',
-        projectKey: project.key,
-        create: () => createIssue(project.key, issueType.id, summary, description),
-        created,
-      });
-      historicalIssues.push(issue.key);
-      await transitionIssueToCompleted(issue.key);
-    }
-
     const changeOrder = await createTrackedResource({
       resourceType: 'jira_issue',
       projectKey: project.key,
       create: () => createIssue(project.key, issueType.id, CHANGE_ORDER.summary, CHANGE_ORDER.description),
       created,
     });
-    await transitionIssueToCompleted(changeOrder.key);
+    const doneTransitionId = await transitionIssueToCompleted(changeOrder.key);
+
+    const humanAssignees = await findHumanAssignees(project.key);
+    const historicalIssues = [];
+    const batchSize = 5;
+    for (let start = 0; start < HISTORICAL_RFIS.length; start += batchSize) {
+      const batch = HISTORICAL_RFIS.slice(start, start + batchSize);
+      const createdBatch = await Promise.all(
+        batch.map(async ([summary, description], offset) => {
+          const index = start + offset;
+          const discipline = inferSampleDiscipline(`${summary} ${description}`);
+          const assignee = humanAssignees.length > 0
+            ? humanAssignees[index % humanAssignees.length]
+            : null;
+          const issue = await createTrackedResource({
+            resourceType: 'jira_issue',
+            projectKey: project.key,
+            create: () => createIssue(
+              project.key,
+              issueType.id,
+              summary,
+              description,
+              assignee?.accountId ?? null,
+              [`disc-${discipline}`],
+            ),
+            created,
+          });
+          await transitionIssueToCompleted(issue.key, doneTransitionId);
+          await saveApprovedRuling({
+            issueKey: issue.key,
+            discipline,
+            governingSource: discipline === 'structural'
+              ? '03 30 00 — Cast-in-Place Concrete'
+              : discipline === 'mechanical'
+                ? '23 05 00 — Common Work Results for HVAC'
+                : '07 84 00 — Firestopping',
+            sourcePageId: specPage.id,
+            sourceVersion: index === 0 ? 1 : (specPage.version?.number ?? 2),
+            question: summary,
+            answer: description,
+            approvedBy: assignee?.displayName ?? assignee?.accountId ?? 'Sample Reviewer',
+          });
+          return issue.key;
+        }),
+      );
+      historicalIssues.push(...createdBatch);
+    }
+
+    if (humanAssignees.length > 0) {
+      await Promise.all([
+        createTrackedResource({
+          resourceType: 'jira_issue',
+          projectKey: project.key,
+          create: () => createIssue(
+            project.key,
+            issueType.id,
+            'Site Task: Verify Grid C2 concrete slab embed layout',
+            'Open field coordination task for structural reviewer workload.',
+            humanAssignees[0].accountId,
+          ),
+          created,
+        }),
+        createTrackedResource({
+          resourceType: 'jira_issue',
+          projectKey: project.key,
+          create: () => createIssue(
+            project.key,
+            issueType.id,
+            'Site Task: Inspect corridor fire damper framing',
+            'Open field coordination task for MEP/fire reviewer workload.',
+            humanAssignees[1 % humanAssignees.length].accountId,
+          ),
+          created,
+        }),
+      ]);
+    }
+
+    const overdueRfi = await createTrackedResource({
+      resourceType: 'jira_issue',
+      projectKey: project.key,
+      create: () => createIssue(
+        project.key,
+        issueType.id,
+        OVERDUE_REVIEW_RFI.summary,
+        OVERDUE_REVIEW_RFI.description,
+        humanAssignees[0]?.accountId ?? null,
+      ),
+      created,
+    });
+    const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+    await saveRfiAnalysis({
+      issueKey: overdueRfi.key,
+      status: 'awaiting_review',
+      analysis: {
+        sample: true,
+        projectKey: project.key,
+        discipline: 'fire-life-safety',
+        urgency: 'high',
+        specPageId: specPage.id,
+        specPageTitle: specPage.title,
+        specVersion: specPage.version?.number ?? 2,
+        governingSource: '07 84 00 Firestopping',
+        draft: 'Seal penetrations through fire-resistance-rated assemblies with a tested system suitable for the penetrating service and assembly [SPEC-07-84-00].',
+        evidenceComplete: true,
+        verifiedCitations: [{
+          marker: 'SPEC-07-84-00',
+          sourceType: 'confluence',
+          pageId: specPage.id,
+          pageTitle: specPage.title,
+          versionNumber: specPage.version?.number ?? 2,
+          sectionNumber: '07 84 00',
+          title: '07 84 00 Firestopping',
+        }],
+        impactFlags: { costImpact: false, scheduleImpact: true },
+        ...(humanAssignees[0] ? {
+          assignedReviewer: { accountId: humanAssignees[0].accountId, displayName: humanAssignees[0].displayName },
+        } : {}),
+      },
+    });
+    await saveClockEvent({
+      issueKey: overdueRfi.key,
+      type: 'started',
+      at: tenDaysAgo,
+      details: { responseDays, holidays },
+    });
+    await syncRfiProperty(overdueRfi.key);
+
     const testRfi = await createTrackedResource({
       resourceType: 'jira_issue',
       projectKey: project.key,
@@ -339,6 +574,7 @@ export async function loadSampleProject() {
     });
 
     analysisIssueKey = testRfi.key;
+    await uploadSampleDrawing(testRfi.key);
     await saveRfiAnalysis({
       issueKey: testRfi.key,
       status: 'awaiting_clarification',
@@ -353,7 +589,7 @@ export async function loadSampleProject() {
     await saveClockEvent({
       issueKey: testRfi.key,
       type: 'started',
-      details: { responseDays: 5, holidays: [] },
+      details: { responseDays, holidays },
     });
     await syncRfiProperty(testRfi.key);
 
@@ -385,27 +621,58 @@ export async function loadSampleProject() {
 
 export async function removeSampleProject() {
   await ensureRfiSchema();
-  const resources = await listSeedResources();
+  const [resources, sampleRecords] = await Promise.all([
+    listSeedResources(),
+    listSampleRfiRecords(),
+  ]);
   const failures = [];
+  const unconfirmedResources = [];
+  const failedIssueKeys = new Set();
+  const clearedIssueKeys = new Set();
   let removed = 0;
 
   for (const resource of resources) {
     try {
-      await deleteExternalResource(resource);
+      const deleteResult = await deleteExternalResource(resource);
+      if (deleteResult.status === 'not_found_or_hidden') {
+        unconfirmedResources.push({
+          resourceType: resource.resource_type,
+          externalId: resource.external_id,
+        });
+      }
       if (resource.resource_type === 'jira_issue') {
         await deleteRfiData(resource.external_id);
+        clearedIssueKeys.add(resource.external_id);
+      } else if (resource.resource_type === 'confluence_page') {
+        await deleteSpecChunks(resource.external_id);
+        await forgetIndexedPage(resource.external_id);
       }
       await removeSeedResource(resource.id);
       removed += 1;
     } catch (error) {
       failures.push(error.message);
+      if (resource.resource_type === 'jira_issue') {
+        failedIssueKeys.add(resource.external_id);
+      }
+    }
+  }
+
+  for (const record of sampleRecords) {
+    if (failedIssueKeys.has(record.issue_key) || clearedIssueKeys.has(record.issue_key)) {
+      continue;
+    }
+    try {
+      await deleteRfiData(record.issue_key);
+      clearedIssueKeys.add(record.issue_key);
+    } catch (error) {
+      failures.push(`Clearing stored sample analysis for ${record.issue_key} failed: ${error.message}`);
     }
   }
 
   if (failures.length > 0) {
     throw new Error(`Removed ${removed} sample resources; ${failures.length} could not be removed: ${failures.join('; ')}`);
   }
-  return { removed };
+  return { removed, clearedAnalyses: clearedIssueKeys.size, unconfirmedResources };
 }
 
 export const sampleContent = {

@@ -1,0 +1,44 @@
+import { analyzeDiscrepancies } from '../services/discrepancyEngine';
+
+describe('analyzeDiscrepancies', () => {
+  it('detects conflicting slab thicknesses across drawing, spec, and change order', () => {
+    const result = analyzeDiscrepancies([
+      { type: 'Drawing Note', title: 'RFI Question', text: 'Drawing S-204 shows 200 mm slab.' },
+      { type: 'Specification Section', title: '03 30 00', versionNumber: 2, text: 'Spec says 225 mm.' },
+      { type: 'Approved Change Order', title: 'CO-04', issueKey: 'CLSD-16', text: 'Use 250 mm slab.' },
+    ], { governingSource: 'CO-04' });
+
+    expect(result.hasDiscrepancy).toBe(true);
+    expect(result.rows).toHaveLength(3);
+    expect(result.rows.find((r) => r.governing)?.value).toBe('250 mm');
+  });
+
+  it('converts imperial units to mm for comparison', () => {
+    const result = analyzeDiscrepancies([
+      { type: 'Drawing Note', title: 'Drawing', text: 'Slab thickness 10 inch.' },
+      { type: 'Specification Section', title: 'Spec', versionNumber: 1, text: 'Slab thickness 225 mm.' },
+    ], { governingSource: 'Spec' });
+
+    expect(result.hasDiscrepancy).toBe(true);
+    expect(result.rows[0].convertedValue).toBe('254 mm');
+  });
+
+  it('returns no discrepancy when values match or only one measurement exists', () => {
+    const result = analyzeDiscrepancies([
+      { type: 'Drawing Note', title: 'Drawing', text: 'Slab thickness 225 mm.' },
+      { type: 'Specification Section', title: 'Spec', versionNumber: 1, text: 'Slab thickness 225 mm.' },
+    ]);
+
+    expect(result.hasDiscrepancy).toBe(false);
+    expect(result.rows).toEqual([]);
+  });
+
+  it('ignores units not in the configured allowedUnits list', () => {
+    const result = analyzeDiscrepancies([
+      { type: 'Drawing Note', title: 'Drawing', text: 'Slab thickness 10 in.' },
+      { type: 'Specification Section', title: 'Spec', versionNumber: 1, text: 'Slab thickness 225 mm.' },
+    ], { allowedUnits: ['mm'] });
+
+    expect(result.hasDiscrepancy).toBe(false);
+  });
+});

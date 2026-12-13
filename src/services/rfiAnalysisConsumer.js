@@ -1,7 +1,10 @@
 import {
   deleteRfiCitations,
   ensureRfiSchema,
+  getAppSettings,
   getRfiRecord,
+  listApprovedClarifications,
+  listApprovedRulings,
   listClockEvents,
   saveClockEvent,
   saveRfiAnalysis,
@@ -9,19 +12,22 @@ import {
 } from './rfiStore';
 import { analyzeRfiQuestion, isRfiIssue } from './rfiAnalysisEngine';
 import { retrieveRfiEvidence } from './rfiEvidence';
+import { suggestReviewer } from './reviewerRouter';
 import { toPlainText } from './adfText';
 import { readJiraIssue } from './jiraIssue';
 import { syncRfiProperty } from './rfiProperty';
+import { normalizeConfig } from './configService';
 
 const COMPLETED_STATUSES = new Set([
   'awaiting_clarification',
   'evidence_pending',
   'awaiting_review',
+  'publishing',
   'approved',
   'replied',
   'ignored',
 ]);
-const FINAL_STATUSES = new Set(['awaiting_review', 'approved', 'replied']);
+const FINAL_STATUSES = new Set(['awaiting_review', 'publishing', 'approved', 'replied']);
 
 const EMPTY_EVIDENCE = {
   draft: null,
@@ -65,6 +71,7 @@ export async function handleRfiAnalysis(event, context) {
   }
 
   await ensureRfiSchema();
+  const config = normalizeConfig(await getAppSettings());
   const existing = await getRfiRecord(issueKey);
   const force = event?.body?.force === true;
   if (existing && (FINAL_STATUSES.has(existing.status) || (!force && COMPLETED_STATUSES.has(existing.status)))) {
@@ -73,9 +80,20 @@ export async function handleRfiAnalysis(event, context) {
 
   const jobId = event.jobId ?? null;
   try {
-    const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels'], userId);
-    if (!isRfiIssue(issue)) {
+    const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels', 'created'], userId);
+    if (!isRfiIssue(issue, config)) {
       return { issueKey, status: 'ignored' };
+    }
+
+    const clockEvents = await listClockEvents(issueKey);
+    if (!clockEvents.some((event) => event.type === 'started')) {
+      const createdAt = issue.fields?.created ? new Date(issue.fields.created) : new Date();
+      await saveClockEvent({
+        issueKey,
+        type: 'started',
+        at: Number.isNaN(createdAt.getTime()) ? new Date() : createdAt,
+        details: { responseDays: config.responseDays, holidays: config.holidays },
+      });
     }
 
     await saveRfiAnalysis({
@@ -107,22 +125,67 @@ export async function handleRfiAnalysis(event, context) {
       return { issueKey, status: analysis.status, missingInformation: analysis.missingInformation };
     }
 
+    let approvedPrecedents = [];
+    const incompleteNotices = [];
+    try {
+      const [rulings, clarificationsList] = await Promise.all([
+        typeof listApprovedRulings === 'function' ? listApprovedRulings(25) : [],
+        typeof listApprovedClarifications === 'function' ? listApprovedClarifications(25) : [],
+      ]);
+      approvedPrecedents = [...rulings, ...clarificationsList];
+    } catch (error) {
+      console.error(`[Plumbline analysis] Approved precedent lookup failed for ${issueKey}:`, error);
+      approvedPrecedents = [];
+      incompleteNotices.push(`Approved precedent lookup failed; results may be incomplete (${error.message}).`);
+    }
+
     const evidence = await retrieveRfiEvidence({
       questionText: analysis.questionText,
       projectKey: issue.fields?.project?.key,
       projectName: issue.fields?.project?.name,
       existingAnalysis: existing?.analysis ?? {},
+      approvedPrecedents,
+      config,
       userId,
     });
+    let suggestedReviewer = null;
+    if (evidence.status === 'awaiting_review') {
+      try {
+        suggestedReviewer = await suggestReviewer({
+          issueKey,
+          projectKey: issue.fields?.project?.key,
+          discipline: analysis.discipline,
+          userId,
+          botIgnoreList: config.botIgnoreList,
+        });
+        if (!suggestedReviewer) {
+          incompleteNotices.push('No eligible reviewer suggestion was returned; reviewer routing may be incomplete.');
+        } else if (suggestedReviewer.graphIncomplete) {
+          incompleteNotices.push('Teamwork Graph workload was unavailable; reviewer routing used Jira fallback and may be incomplete.');
+        }
+      } catch (error) {
+        console.error(`[Plumbline analysis] Reviewer routing failed for ${issueKey}:`, error);
+        suggestedReviewer = null;
+        incompleteNotices.push(`Reviewer routing failed; results may be incomplete (${error.message}).`);
+      }
+    }
     await deleteRfiCitations(issueKey);
     for (const citation of evidence.citations) {
       await saveVerifiedCitation({ issueKey, citation, verified: true });
     }
+    const mergedIncompleteNotices = [...new Set([
+      ...(evidence.analysis.incompleteNotices ?? []),
+      ...incompleteNotices,
+    ])];
     const mergedAnalysis = {
       ...(existing?.analysis ?? {}),
       ...analysis,
       ...evidence.analysis,
       ...(evidence.analysis.evidenceComplete ? {} : EMPTY_EVIDENCE),
+      ...(suggestedReviewer ? { suggestedReviewer } : {}),
+      ...(mergedIncompleteNotices.length > 0
+        ? { incompleteNotices: mergedIncompleteNotices }
+        : {}),
       status: evidence.status,
       note: evidence.analysis.note ?? null,
       jobId,

@@ -31,6 +31,18 @@ migrationRunner
   .enqueue(
     'v007_index_clock_events',
     'CREATE INDEX IF NOT EXISTS clock_events_by_issue ON clock_events (issue_key)',
+  )
+  .enqueue(
+    'v008_create_app_settings',
+    'CREATE TABLE IF NOT EXISTS app_settings (setting_key VARCHAR(64) PRIMARY KEY, setting_value TEXT NOT NULL, updated_at TIMESTAMP NOT NULL)',
+  )
+  .enqueue(
+    'v009_create_spec_chunks',
+    'CREATE TABLE IF NOT EXISTS spec_chunks (id VARCHAR(64) PRIMARY KEY, page_id VARCHAR(64) NOT NULL, page_title VARCHAR(255) NOT NULL, page_version INT NOT NULL, section_number VARCHAR(32) NOT NULL, title VARCHAR(255) NOT NULL, source_text TEXT NOT NULL, updated_at TIMESTAMP NOT NULL)',
+  )
+  .enqueue(
+    'v010_create_approved_rulings',
+    'CREATE TABLE IF NOT EXISTS approved_rulings (id VARCHAR(36) PRIMARY KEY, issue_key VARCHAR(64) NOT NULL, discipline VARCHAR(64), governing_source VARCHAR(255), source_page_id VARCHAR(64), source_version INT, question TEXT NOT NULL, answer TEXT NOT NULL, approved_by VARCHAR(255) NOT NULL, approved_at TIMESTAMP NOT NULL)',
   );
 
 export async function enqueueMigration() {

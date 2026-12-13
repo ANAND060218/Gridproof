@@ -1,4 +1,4 @@
-import { analyzeRfiQuestion, isRfiIssue } from '../services/rfiAnalysisEngine';
+import { analyzeRfiQuestion, getUnverifiedDrawings, isRfiIssue } from '../services/rfiAnalysisEngine';
 
 describe('RFI analysis engine', () => {
   it('holds a concrete discrepancy for missing grid/zone details', () => {
@@ -39,5 +39,44 @@ describe('RFI analysis engine', () => {
     expect(isRfiIssue({ fields: { issuetype: { name: 'RFI' }, summary: 'Slab question' } })).toBe(true);
     expect(isRfiIssue({ fields: { labels: ['plumbline-rfi'], summary: 'Slab question' } })).toBe(true);
     expect(isRfiIssue({ fields: { issuetype: { name: 'Task' }, summary: 'Update drawing register' } })).toBe(false);
+  });
+
+  it('applies configured project and issue-type boundaries', () => {
+    const config = {
+      rfiProjects: ['CLSD'],
+      rfiIssueTypes: ['Request for Information'],
+      rfiLabel: 'plumbline-rfi',
+    };
+    expect(isRfiIssue({
+      fields: {
+        project: { key: 'clsd' },
+        issuetype: { name: 'Request for Information' },
+        summary: 'Slab question',
+      },
+    }, config)).toBe(true);
+    expect(isRfiIssue({
+      fields: {
+        project: { key: 'OTHER' },
+        issuetype: { name: 'Request for Information' },
+        summary: 'Slab question',
+      },
+    }, config)).toBe(false);
+    expect(isRfiIssue({
+      fields: {
+        project: { key: 'CLSD' },
+        issuetype: { name: 'Task' },
+        summary: 'Update drawing register',
+      },
+    }, config)).toBe(false);
+  });
+
+  it('does not treat "is 225" as a drawing sheet or "room to 5" as a location', () => {
+    expect(getUnverifiedDrawings('Slab is 225 mm at 35 MPa to 250 mm.')).toEqual([]);
+    const analysis = analyzeRfiQuestion({
+      summary: '[RFI-7] Slab question',
+      description: 'The room to 5 slab is 225 mm.',
+    });
+    expect(analysis.missingInformation).toContain('Exact grid/zone or room location');
+    expect(analysis.missingInformation).toContain('Affected drawing sheet or detail');
   });
 });
