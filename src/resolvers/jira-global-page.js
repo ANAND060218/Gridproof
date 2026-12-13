@@ -348,15 +348,17 @@ resolver.define('runHealthCheck', async (req) => {
 
 resolver.define('getGlobalPageData', async (req) => {
   await ensureRfiSchema();
-  const [sampleStatus, settings, targetResult, storedRecords, allCitations, isAdmin] = await Promise.all([
+  const [sampleStatus, settings, targetResult, storedRecords, isAdmin] = await Promise.all([
     getSampleProjectStatus(),
     getAppSettings(),
     listAccessibleTargets().then((value) => ({ value, error: null }))
       .catch((error) => ({ value: { projects: [], spaces: [] }, error: error.message })),
     listRfiRecords(25),
-    listAllCitations(100),
     checkJiraAdmin(req?.context?.accountId),
   ]);
+  const allCitations = storedRecords.length > 0
+    ? await listAllCitations(100, storedRecords.map((record) => record.issue_key))
+    : [];
   const targets = targetResult.value;
   const visibleSettings = settingsForAccessibleTargets(settings, targets, !targetResult.error);
 

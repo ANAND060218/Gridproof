@@ -183,12 +183,32 @@ export async function listCitations(issueKey) {
   }));
 }
 
-export async function listAllCitations(limit = 50) {
+export async function listAllCitations(limit = 50, issueKeys = null) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     throw new Error('Citations limit must be an integer between 1 and 100.');
   }
+  if (Array.isArray(issueKeys)) {
+    const keys = [...new Set(issueKeys.map((key) => String(key || '').trim()).filter(Boolean))];
+    if (keys.length === 0) {
+      return [];
+    }
+    const placeholders = keys.map(() => '?').join(', ');
+    const result = await sql.prepare(
+      `SELECT id, issue_key, page_id, page_title, page_version, section_number, source_text, verified FROM citations WHERE issue_key IN (${placeholders}) LIMIT ${limit}`,
+    ).bindParams(...keys).execute();
+    return result.rows.map((row) => ({
+      id: row.id,
+      issueKey: row.issue_key,
+      pageId: row.page_id,
+      pageTitle: row.page_title,
+      versionNumber: row.page_version,
+      sectionNumber: row.section_number,
+      text: row.source_text,
+      verified: Number(row.verified) === 1,
+    }));
+  }
   const result = await sql.prepare(
-    `SELECT id, issue_key, page_id, page_title, page_version, section_number, source_text, verified FROM citations LIMIT ${limit}`,
+    `SELECT id, issue_key, page_id, page_title, page_version, section_number, source_text, verified FROM citations ORDER BY issue_key DESC LIMIT ${limit}`,
   ).execute();
   return result.rows.map((row) => ({
     id: row.id,
