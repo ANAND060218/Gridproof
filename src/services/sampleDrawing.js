@@ -5,7 +5,7 @@ export const SAMPLE_DRAWING_FILENAME = 'holdpoint-s204-slab-section.svg';
 export const SAMPLE_DRAWING_SVG = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="title description">
   <title id="title">Hold Point S-204 Isometric 3D Slab Section</title>
-  <desc id="description">Isometric 3D structural concrete slab cutaway showing 200 mm drawing callout vs 225 mm spec and 250 mm approved change order. Schematic reference, not a construction drawing.</desc>
+  <desc id="description">Isometric 3D structural concrete slab cutaway showing the 200 mm drawing callout at Level 3 Grid B4. Schematic reference, not a construction drawing.</desc>
   <defs>
     <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0B132B"/>
@@ -77,14 +77,11 @@ export const SAMPLE_DRAWING_SVG = `
   <text x="900" y="256" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#38BDF8">200 mm</text>
   <text x="900" y="272" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#CBD5E1">DWG S-204</text>
 
-  <!-- Comparison Legend Bar -->
+  <!-- Footer Callout Bar (No Spoiler) -->
   <rect x="36" y="486" width="888" height="36" rx="6" fill="#0F172A" stroke="#334155"/>
   <circle cx="62" cy="504" r="6" fill="#38BDF8"/>
-  <text x="76" y="509" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#E2E8F0">Drawing S-204: 200 mm</text>
-  <circle cx="270" cy="504" r="6" fill="#94A3B8"/>
-  <text x="284" y="509" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#E2E8F0">Spec 03 30 00: 225 mm</text>
-  <circle cx="485" cy="504" r="6" fill="#22C55E"/>
-  <text x="499" y="509" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#4ADE80">Approved CO-04: 250 mm (Governing)</text>
+  <text x="76" y="509" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">Drawing S-204 Callout: 200 mm Structural Slab</text>
+  <text x="904" y="509" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#FBBF24">Verify governing thickness against Specification &amp; Approved Change Orders</text>
 </svg>`;
 
 export async function uploadSampleDrawing(issueKey) {

@@ -101,7 +101,7 @@ function getBallInCourt(status, issue, analysis) {
   if (status === 'replied' || status === 'approved') {
     return 'Closed';
   }
-  return 'Plumbline Desk';
+  return 'Hold Point Desk';
 }
 
 function buildClockSummary(clockEvents) {
