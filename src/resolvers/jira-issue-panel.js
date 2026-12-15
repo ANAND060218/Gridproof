@@ -18,6 +18,7 @@ import { isRfiIssue } from '../services/rfiAnalysisEngine';
 import { summarizeContractClock } from '../services/contractClock';
 import { getRfiProperty, syncRfiProperty } from '../services/rfiProperty';
 import { suggestReviewer } from '../services/reviewerRouter';
+import { redactInaccessibleConfluenceData } from '../services/confluenceAccess';
 import { normalizeConfig } from '../services/configService';
 import { SAMPLE_DRAWING_FILENAME } from '../services/sampleDrawing';
 
@@ -178,7 +179,11 @@ resolver.define('getRfiPanelData', async (req) => {
   const issueKey = getIssueKey(req);
   const userId = req?.context?.accountId;
   await ensureRfiSchema();
-  const { record, clockEvents } = await getStoredOrPropertyRecord(issueKey, userId);
+  const { record: rawRecord, clockEvents } = await getStoredOrPropertyRecord(issueKey, userId);
+  const filtered = rawRecord?.analysis
+    ? await redactInaccessibleConfluenceData({ analysis: rawRecord.analysis, citations: [] })
+    : { analysis: rawRecord?.analysis ?? null };
+  const record = rawRecord ? { ...rawRecord, analysis: filtered.analysis } : null;
   const issue = userId ? await readJiraIssue(issueKey, ['assignee', 'attachment'], userId) : null;
   const drawingAttachment = issue?.fields?.attachment?.find(
     (attachment) => attachment.filename === SAMPLE_DRAWING_FILENAME,

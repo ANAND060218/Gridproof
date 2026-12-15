@@ -14,6 +14,7 @@ import { normalizeClockEvents, summarizeContractClock } from './services/contrac
 import { getRfiProperty } from './services/rfiProperty';
 import { enqueueIssueAnalysis } from './services/rfiAnalysisQueue';
 import { isRfiIssue } from './services/rfiAnalysisEngine';
+import { redactInaccessibleConfluenceData } from './services/confluenceAccess';
 
 const MAX_RESULTS = 10;
 const MAX_SEARCH_CANDIDATES = 25;
@@ -128,22 +129,28 @@ async function getVisibleRfiContext(issueKey) {
   }
 
   const property = await getRfiProperty(issueKey);
-  const [record, citations, clockEvents] = property
-    ? [
-        {
-          issue_key: issueKey,
-          status: property.status,
-          analysis: property.analysis,
-          updated_at: property.updatedAt,
-        },
-        property.citations ?? [],
-        property.clockEvents ?? [],
-      ]
+  const rawStored = property
+    ? null
     : await Promise.all([
         getRfiRecord(issueKey),
         listCitations(issueKey),
         listClockEvents(issueKey),
       ]);
+  const rawRecord = property
+    ? {
+        issue_key: issueKey,
+        status: property.status,
+        analysis: property.analysis,
+        updated_at: property.updatedAt,
+      }
+    : rawStored[0];
+  const rawCitations = property ? (property.citations ?? []) : rawStored[1];
+  const clockEvents = property ? (property.clockEvents ?? []) : rawStored[2];
+  const filtered = rawRecord?.analysis
+    ? await redactInaccessibleConfluenceData({ analysis: rawRecord.analysis, citations: rawCitations })
+    : { analysis: rawRecord?.analysis ?? null, citations: rawCitations };
+  const record = rawRecord ? { ...rawRecord, analysis: filtered.analysis } : null;
+  const citations = filtered.citations;
   return {
     issue: {
       issueKey,

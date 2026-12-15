@@ -37,7 +37,8 @@ describe('draftRfiAnswer', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    api.asUser.mockReturnValue({ requestJira });
+    const requestConfluence = jest.fn().mockResolvedValue({ ok: true, status: 200 });
+    api.asUser.mockReturnValue({ requestJira, requestConfluence });
     requestJira.mockResolvedValue({
       ok: true,
       status: 200,

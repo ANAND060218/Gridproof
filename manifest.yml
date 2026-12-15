@@ -221,9 +221,12 @@ permissions:
       allowImpersonation: true
     "read:page:confluence":
       allowImpersonation: true
-    "read:space:confluence": {}
-    "write:page:confluence": {}
-    "delete:page:confluence": {}
+    "read:space:confluence":
+      allowImpersonation: true
+    "write:page:confluence":
+      allowImpersonation: true
+    "delete:page:confluence":
+      allowImpersonation: true
 resources:
   - key: main-ui-kit
     path: src/frontend/main-ui-kit

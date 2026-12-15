@@ -80,6 +80,7 @@ export async function getIssuePdfAttachments(issue, userId) {
     try {
       const response = await api.asUser(userId).requestJira(
         route`/rest/api/3/attachment/content/${pdf.id}`,
+        { signal: AbortSignal.timeout(8000) },
       );
       if (!response.ok) {
         results.push({

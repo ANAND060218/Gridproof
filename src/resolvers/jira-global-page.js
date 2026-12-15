@@ -127,6 +127,9 @@ resolver.define('loadSampleProject', async (req) => {
   const settings = normalizeConfig(await getAppSettings());
   const targetProjectKey = req?.payload?.targetProjectKey ?? settings.targetProjectKey ?? null;
   const targetSpaceId = req?.payload?.targetSpaceId ?? settings.targetSpaceId ?? null;
+  if (!targetProjectKey || !targetSpaceId) {
+    throw new Error('Select both a Target Jira Project (Step 1) and a Target Confluence Spec Space (Step 2) before loading sample data.');
+  }
   return loadSampleProject({
     targetProjectKey,
     targetSpaceId,
