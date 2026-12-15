@@ -29,7 +29,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     medium: 'Medium',
     normal: 'Low',
   },
-  llmEnabled: true,
+  llmEnabled: false,
   llmDailyCap: 50,
 });
 
