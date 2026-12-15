@@ -9,6 +9,7 @@
     "@forge/api": "^8.6.0",
     "@forge/bridge": "^7.0.0",
     "@forge/events": "^3.0.12",
+    "@forge/llm": "^1.1.1",
     "@forge/react": "^12.0.0",
     "@forge/resolver": "^2.0.0",
     "@forge/sql": "^4.0.12",

@@ -91,6 +91,7 @@ const App = () => {
   const [rfiIssueTypesText, setRfiIssueTypesText] = useState('rfi, request for information');
   const [replyMode, setReplyMode] = useState('auto');
   const [responseDays, setResponseDays] = useState('5');
+  const [llmEnabled, setLlmEnabled] = useState(true);
   const [healthChecks, setHealthChecks] = useState([]);
   const [auditCsv, setAuditCsv] = useState('');
   const [gapTasks, setGapTasks] = useState({});
@@ -105,6 +106,7 @@ const App = () => {
     }
     setReplyMode(nextData?.settings?.replyMode ?? 'auto');
     setResponseDays(String(nextData?.settings?.responseDays ?? 5));
+    setLlmEnabled(nextData?.settings?.llmEnabled !== false);
   };
 
   useEffect(() => {
@@ -156,6 +158,7 @@ const App = () => {
         rfiIssueTypes: rfiIssueTypesText.split(',').map((s) => s.trim()).filter(Boolean),
         replyMode,
         responseDays,
+        llmEnabled,
       });
       setResult('Setup wizard configuration saved.');
       await refresh();
@@ -578,6 +581,22 @@ const App = () => {
                 label="Step 3b: Default Contract Response Window (business days)"
                 value={responseDays}
                 onChange={(event) => setResponseDays(event.target.value)}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="forge-llm-mode">Step 3c: Forge LLM Drafting (Claude, daily cap 50)</Label>
+              <Select
+                id="forge-llm-mode"
+                label="Step 3c: Forge LLM Drafting (Claude, daily cap 50)"
+                value={{
+                  label: llmEnabled ? 'Enabled (Forge LLM + verification gate, extractive fallback)' : 'Disabled (deterministic extractive draft only)',
+                  value: llmEnabled ? 'enabled' : 'disabled',
+                }}
+                options={[
+                  { label: 'Enabled (Forge LLM + verification gate, extractive fallback)', value: 'enabled' },
+                  { label: 'Disabled (deterministic extractive draft only)', value: 'disabled' },
+                ]}
+                onChange={(option) => setLlmEnabled(option?.value !== 'disabled')}
               />
             </Stack>
             <ButtonGroup>

@@ -1,3 +1,7 @@
+jest.mock('@forge/llm', () => ({
+  chat: jest.fn(),
+}));
+
 jest.mock('@forge/api', () => ({
   __esModule: true,
   default: { asUser: jest.fn() },

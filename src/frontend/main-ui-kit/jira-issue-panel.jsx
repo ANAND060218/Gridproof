@@ -354,10 +354,20 @@ const App = () => {
             </SectionMessage>
           ) : null}
 
-          {analysis?.unverifiedDrawings?.length ? (
+          {(analysis?.unverifiedDrawings?.length || analysis?.pdfParseSummary) ? (
             <SectionMessage appearance="warning" title="Verification Scope">
               <Stack space="space.050">
-                {analysis.unverifiedDrawings.map((item) => (
+                {(analysis?.pdfParseSummary?.parsedFiles ?? []).length > 0 ? (
+                  <Text>
+                    Parsed vector PDF text from: {analysis.pdfParseSummary.parsedFiles.join(', ')}. Non-text CAD/raster drawings are not parsed.
+                  </Text>
+                ) : null}
+                {(analysis?.pdfParseSummary?.scannedFiles ?? []).length > 0 ? (
+                  <Text>
+                    Attached PDF(s) {analysis.pdfParseSummary.scannedFiles.join(', ')} contain no extractable text (scanned/raster); verify manually.
+                  </Text>
+                ) : null}
+                {(analysis?.unverifiedDrawings ?? []).map((item) => (
                   <Text key={item.drawing}>{item.note}</Text>
                 ))}
               </Stack>
@@ -573,7 +583,18 @@ const App = () => {
           {(awaitingReview || publishing) && (analysis?.draft || analysis?.pendingOfficialReply) ? (
             <Box xcss={reviewCardStyle}>
               <Stack space="space.100">
-                <Heading size="small">Human Review & Official Reply</Heading>
+                <Inline spread="space-between">
+                  <Heading size="small">Human Review & Official Reply</Heading>
+                  {analysis?.draftMode ? (
+                    <Lozenge appearance={analysis.draftMode === 'llm-cited' ? 'success' : 'default'}>
+                      {analysis.draftMode === 'llm-cited'
+                        ? `Forge LLM (${analysis.tokensUsed ?? 0} tok)`
+                        : analysis.draftMode === 'cached'
+                          ? 'Cached Draft'
+                          : 'Extractive Fallback'}
+                    </Lozenge>
+                  ) : null}
+                </Inline>
                 <Text>Auto-filled from verified citations. Edit if needed, then approve & publish.</Text>
                 <TextArea
                   label={publishing ? 'Saved official reply (resume publishing)' : 'Verified draft (edit before publishing)'}

@@ -14,7 +14,7 @@ import { analyzeRfiQuestion, isRfiIssue } from './rfiAnalysisEngine';
 import { retrieveRfiEvidence } from './rfiEvidence';
 import { suggestReviewer } from './reviewerRouter';
 import { toPlainText } from './adfText';
-import { readJiraIssue, syncNativeJiraFields } from './jiraIssue';
+import { getIssuePdfAttachments, readJiraIssue, syncNativeJiraFields } from './jiraIssue';
 import { normalizeClockEvents, summarizeContractClock } from './contractClock';
 import { syncRfiProperty } from './rfiProperty';
 import { normalizeConfig } from './configService';
@@ -81,7 +81,7 @@ export async function handleRfiAnalysis(event, context) {
 
   const jobId = event.jobId ?? null;
   try {
-    const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels', 'created'], userId);
+    const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels', 'created', 'attachment'], userId);
     if (!isRfiIssue(issue, config)) {
       return { issueKey, status: 'ignored' };
     }
@@ -140,12 +140,17 @@ export async function handleRfiAnalysis(event, context) {
       incompleteNotices.push(`Approved precedent lookup failed; results may be incomplete (${error.message}).`);
     }
 
+    const pdfAttachments = typeof getIssuePdfAttachments === 'function'
+      ? await getIssuePdfAttachments(issue, userId).catch(() => [])
+      : [];
+
     const evidence = await retrieveRfiEvidence({
       questionText: analysis.questionText,
       projectKey: issue.fields?.project?.key,
       projectName: issue.fields?.project?.name,
       existingAnalysis: existing?.analysis ?? {},
       approvedPrecedents,
+      pdfAttachments,
       config,
       userId,
     });

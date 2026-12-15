@@ -311,3 +311,16 @@ export async function listApprovedRulings(limit = 25) {
     approvedAt: row.approved_at,
   }));
 }
+
+export async function getLlmUsageCount(usageDate) {
+  const result = await sql.prepare(
+    'SELECT usage_count FROM llm_usage WHERE usage_date = ?',
+  ).bindParams(usageDate).execute();
+  return Number(result.rows[0]?.usage_count ?? 0);
+}
+
+export async function incrementLlmUsage(usageDate) {
+  await sql.prepare(
+    'INSERT INTO llm_usage (usage_date, usage_count, updated_at) VALUES (?, 1, ?) ON DUPLICATE KEY UPDATE usage_count = usage_count + 1, updated_at = VALUES(updated_at)',
+  ).bindParams(usageDate, timestamp()).execute();
+}

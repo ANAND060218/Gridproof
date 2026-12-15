@@ -43,6 +43,10 @@ migrationRunner
   .enqueue(
     'v010_create_approved_rulings',
     'CREATE TABLE IF NOT EXISTS approved_rulings (id VARCHAR(36) PRIMARY KEY, issue_key VARCHAR(64) NOT NULL, discipline VARCHAR(64), governing_source VARCHAR(255), source_page_id VARCHAR(64), source_version INT, question TEXT NOT NULL, answer TEXT NOT NULL, approved_by VARCHAR(255) NOT NULL, approved_at TIMESTAMP NOT NULL)',
+  )
+  .enqueue(
+    'v011_create_llm_usage',
+    'CREATE TABLE IF NOT EXISTS llm_usage (usage_date VARCHAR(16) PRIMARY KEY, usage_count INT NOT NULL, updated_at TIMESTAMP NOT NULL)',
   );
 
 export async function enqueueMigration() {

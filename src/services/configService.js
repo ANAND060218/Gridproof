@@ -29,7 +29,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     medium: 'Medium',
     normal: 'Low',
   },
-  llmEnabled: false,
+  llmEnabled: true,
   llmDailyCap: 50,
 });
 
@@ -94,7 +94,7 @@ export function normalizeConfig(raw = {}) {
       ...DEFAULT_CONFIG.urgencyToPriority,
       ...(source.urgencyToPriority && typeof source.urgencyToPriority === 'object' ? source.urgencyToPriority : {}),
     },
-    llmEnabled: Boolean(source.llmEnabled),
+    llmEnabled: typeof source.llmEnabled === 'boolean' ? source.llmEnabled : DEFAULT_CONFIG.llmEnabled,
     llmDailyCap: Number.isInteger(parsedCap) && parsedCap >= 1 && parsedCap <= 1000
       ? parsedCap
       : DEFAULT_CONFIG.llmDailyCap,

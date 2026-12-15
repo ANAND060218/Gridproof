@@ -75,7 +75,7 @@ describe('handleRfiAnalysis', () => {
     expect(result.status).toBe('awaiting_clarification');
     expect(readJiraIssue).toHaveBeenCalledWith(
       'CLSD-17',
-      ['summary', 'description', 'issuetype', 'project', 'labels', 'created'],
+      ['summary', 'description', 'issuetype', 'project', 'labels', 'created', 'attachment'],
       'account-123',
     );
     expect(isRfiIssue).toHaveBeenCalledWith(

@@ -5,10 +5,11 @@ import { verifyDraftCitations } from './citationVerifier';
 import { buildEvidenceRows } from './evidencePresenter';
 import { analyzeDiscrepancies } from './discrepancyEngine';
 import { draftWithLlmOrFallback } from './llmDrafter';
+import { createForgeLlmClient } from './forgeLlmClient';
 import { toPlainText } from './adfText';
 import { readJiraIssue } from './jiraIssue';
 import { listConfluencePagesInSpace, MAX_SPEC_PAGES } from './confluencePages';
-import { listSpecChunks } from './rfiStore';
+import { getLlmUsageCount, incrementLlmUsage, listSpecChunks } from './rfiStore';
 
 const STOP_WORDS = new Set([
   'about', 'after', 'against', 'and', 'are', 'but', 'can', 'does', 'for', 'from',
@@ -430,6 +431,7 @@ export async function retrieveRfiEvidence({
   projectName,
   existingAnalysis = {},
   approvedPrecedents = [],
+  pdfAttachments = [],
   config = null,
   userId,
 }) {
@@ -479,9 +481,21 @@ export async function retrieveRfiEvidence({
     projectKey,
     config,
   );
-  const sources = [...specSources, ...(changeOrderResult.source ? [changeOrderResult.source] : [])];
+  const pdfSources = (Array.isArray(pdfAttachments) ? pdfAttachments : [])
+    .filter((pdf) => pdf?.hasText && pdf?.extractedText)
+    .map((pdf, index) => ({
+      marker: `PDF-${index + 1}`,
+      type: 'Drawing Note',
+      title: `${pdf.filename} (Attached PDF)`,
+      text: pdf.extractedText,
+    }));
+  const sources = [...specSources, ...(changeOrderResult.source ? [changeOrderResult.source] : []), ...pdfSources];
   const precedence = resolvePrecedence(sources, config?.precedenceOrder);
   const deterministicDraft = createDraft(precedence.winner, precedence.reason);
+  const usageStore = typeof getLlmUsageCount === 'function' && typeof incrementLlmUsage === 'function'
+    ? { getCount: getLlmUsageCount, increment: incrementLlmUsage }
+    : null;
+  const llmClient = createForgeLlmClient({ precedenceReason: precedence.reason });
   const draftResult = await draftWithLlmOrFallback({
     issueKey: existingAnalysis.issueKey ?? 'RFI',
     questionText,
@@ -489,7 +503,9 @@ export async function retrieveRfiEvidence({
     deterministicDraft,
     existingAnalysis,
     dailyCap: config?.llmDailyCap ?? 50,
-    llmEnabled: Boolean(config?.llmEnabled),
+    llmEnabled: config?.llmEnabled !== false,
+    llmClient,
+    usageStore,
   });
   const draft = draftResult.draft;
   const verification = verifyDraftCitations(draft, sources, {
@@ -521,6 +537,12 @@ export async function retrieveRfiEvidence({
     { governingSource: precedence.winner.title, allowedUnits: config?.units },
   );
 
+  const parsedPdfNames = (Array.isArray(pdfAttachments) ? pdfAttachments : []).filter((p) => p?.hasText).map((p) => p.filename);
+  const scannedPdfNames = (Array.isArray(pdfAttachments) ? pdfAttachments : []).filter((p) => p?.isScannedLikely).map((p) => p.filename);
+  const pdfParseSummary = parsedPdfNames.length > 0 || scannedPdfNames.length > 0
+    ? { parsedFiles: parsedPdfNames, scannedFiles: scannedPdfNames }
+    : null;
+
   return {
     status: 'awaiting_review',
     analysis: {
@@ -537,6 +559,7 @@ export async function retrieveRfiEvidence({
       flaggedCount: verification.flaggedCount,
       evidenceRows,
       discrepancy,
+      ...(pdfParseSummary ? { pdfParseSummary } : {}),
       ...(matchedPrecedents.length > 0 ? { matchedPrecedents } : {}),
       ...(changeOrderResult.note ? { evidenceNote: changeOrderResult.note } : {}),
       ...(pageNote ? { incompleteNotices: [pageNote] } : {}),

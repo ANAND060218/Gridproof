@@ -2,6 +2,10 @@ modules:
   sql:
     - key: main
       engine: mysql
+  llm:
+    - key: gridproof-llm
+      model:
+        - claude
   jira:globalPage:
     - key: jira-global-page
       resource: main-ui-kit/entry
