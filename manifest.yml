@@ -21,6 +21,14 @@ modules:
       render: native
       title: gridproof
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  confluence:contentBylineItem:
+    - key: gridproof-spec-byline
+      resource: main-ui-kit/entry-3
+      resolver:
+        function: resolver-3
+      render: native
+      title: gridproof Spec Citations
+      tooltip: View RFI citations and ruling freshness for this specification page
   rovo:mcp:
     - key: rovo-mcp
       name: gridproof MCP
@@ -32,6 +40,8 @@ modules:
         - rfi-stats
         - get-spec-hotspots
         - check-ruling-freshness
+        - get-related-work
+        - get-rfi-evidence
         - analyze-rfi
   rovo:agent:
     - key: rfi-desk-agent
@@ -51,6 +61,8 @@ modules:
         - rfi-stats
         - get-spec-hotspots
         - check-ruling-freshness
+        - get-related-work
+        - get-rfi-evidence
         - analyze-rfi
       skills:
         - rfi-desk-skill
@@ -67,6 +79,8 @@ modules:
           - rfi-stats
           - get-spec-hotspots
           - check-ruling-freshness
+          - get-related-work
+          - get-rfi-evidence
           - analyze-rfi
   action:
     - key: search-rfis
@@ -138,7 +152,29 @@ modules:
           title: Jira issue key
           type: string
           required: true
-          description: The RFI issue key, for example CLSD-62
+          description: The RFI issue key, for example RFI-7
+    - key: get-related-work
+      name: Get related work
+      function: related-work-fn
+      actionVerb: GET
+      description: Retrieve related Jira issues, Confluence pages, and contributors via Teamwork Graph (with Jira fallback) for provenance.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The RFI issue key, for example RFI-7
+    - key: get-rfi-evidence
+      name: Get RFI evidence
+      function: rfi-evidence-fn
+      actionVerb: GET
+      description: Return structured ranked citations, Confluence URLs, page versions, and completeness metadata for an RFI.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The RFI issue key, for example RFI-7
     - key: analyze-rfi
       name: Queue RFI analysis
       function: analyze-rfi-fn
@@ -149,7 +185,7 @@ modules:
           title: Jira issue key
           type: string
           required: true
-          description: The RFI issue key, for example CLSD-102
+          description: The RFI issue key, for example RFI-7
         force:
           title: Force re-analysis
           type: boolean
@@ -160,6 +196,8 @@ modules:
       handler: jira-global-page.handler
     - key: resolver-2
       handler: jira-issue-panel.handler
+    - key: resolver-3
+      handler: resolvers/confluence-byline.handler
     - key: search-rfis-resolver
       handler: rovo-rfi.searchRfis
     - key: rfi-context-get
@@ -174,6 +212,10 @@ modules:
       handler: rovo-rfi.getSpecHotspots
     - key: ruling-freshness-fn
       handler: rovo-rfi.checkRulingFreshness
+    - key: related-work-fn
+      handler: rovo-rfi.getRelatedWork
+    - key: rfi-evidence-fn
+      handler: rovo-rfi.getRfiEvidence
     - key: analyze-rfi-fn
       handler: rovo-rfi.analyzeRfi
     - key: schema-enqueue
@@ -212,6 +254,7 @@ modules:
 permissions:
   scopes:
     "read:graph:issue:jira": {}
+    "read:graph:page:confluence": {}
     "read:graph:user:atlassian": {}
     "read:jira-user":
       allowImpersonation: true
@@ -233,6 +276,7 @@ resources:
     entry:
       entry: jira-global-page.jsx
       entry-2: jira-issue-panel.jsx
+      entry-3: confluence-byline.jsx
 app:
   compatibility:
     jira:

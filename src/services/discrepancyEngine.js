@@ -84,7 +84,24 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
     });
 
   if (!candidateGroup) {
-    return { hasDiscrepancy: false, rows: [], summary: null };
+    const equivalentGroup = [byDimension.length, byDimension.pressure].find((group) => {
+      const distinctNormalized = new Set(group.map((item) => item.normalized));
+      const distinctLabels = new Set(group.map((item) => item.value.toLowerCase().replace(/\s+/g, ' ')));
+      return distinctNormalized.size === 1 && distinctLabels.size >= 2;
+    });
+    if (equivalentGroup) {
+      const dedupedEq = [...new Map(
+        equivalentGroup.map((row) => [`${row.reference}::${row.value}`, row]),
+      ).values()];
+      return {
+        hasDiscrepancy: false,
+        hasEquivalence: true,
+        rows: [],
+        equivalentRows: dedupedEq,
+        summary: `Equivalent values across different units (${dedupedEq.map((r) => r.value).join(' = ')}).`,
+      };
+    }
+    return { hasDiscrepancy: false, hasEquivalence: false, rows: [], equivalentRows: [], summary: null };
   }
 
   const deduped = [...new Map(

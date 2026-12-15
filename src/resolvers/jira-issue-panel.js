@@ -19,6 +19,7 @@ import { summarizeContractClock } from '../services/contractClock';
 import { getRfiProperty, syncRfiProperty } from '../services/rfiProperty';
 import { suggestReviewer } from '../services/reviewerRouter';
 import { redactInaccessibleConfluenceData } from '../services/confluenceAccess';
+import { getRelatedWorkForIssue } from '../services/teamworkGraphContext';
 import { normalizeConfig } from '../services/configService';
 import { SAMPLE_DRAWING_FILENAME } from '../services/sampleDrawing';
 
@@ -204,7 +205,17 @@ resolver.define('getRfiPanelData', async (req) => {
   if (clockSummary) {
     clockSummary.responseDays = start.details.responseDays;
   }
-  const imageAttachments = await loadImageAttachments(issue?.fields?.attachment ?? [], userId);
+  const [imageAttachments, relatedWork] = await Promise.all([
+    loadImageAttachments(issue?.fields?.attachment ?? [], userId),
+    userId
+      ? getRelatedWorkForIssue({
+          issueKey,
+          issueId: issue?.id ?? null,
+          cloudId: req?.context?.cloudId ?? null,
+          userId,
+        }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
   return {
     issueKey,
     record,
@@ -216,6 +227,7 @@ resolver.define('getRfiPanelData', async (req) => {
         }
       : null,
     imageAttachments,
+    relatedWork,
     canApprove: Boolean(userId && assignedAccountId === userId),
     analysisState: record ? record.status : 'not_analyzed',
     note: record ? null : 'Not yet analyzed — run Analyze RFI.',

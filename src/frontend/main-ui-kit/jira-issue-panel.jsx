@@ -469,6 +469,12 @@ const App = () => {
             </SectionMessage>
           ) : null}
 
+          {analysis?.discrepancy?.hasEquivalence && analysis.discrepancy.summary ? (
+            <SectionMessage appearance="information" title="Unit Equivalence">
+              <Text>{analysis.discrepancy.summary}</Text>
+            </SectionMessage>
+          ) : null}
+
           {analysis?.discrepancy?.hasDiscrepancy && analysis.discrepancy.rows?.length ? (
             <SectionMessage appearance="warning" title="Detected Value Discrepancy">
               <Stack space="space.100">
@@ -513,6 +519,29 @@ const App = () => {
                   hideMenu
                 />
                 {analysis.discrepancy.summary ? <Text>{analysis.discrepancy.summary}</Text> : null}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
+          {data?.relatedWork && (data.relatedWork.relatedIssues?.length || data.relatedWork.relatedPages?.length || data.relatedWork.contributors?.length) ? (
+            <SectionMessage appearance="information" title="Related Work (Teamwork Graph Provenance)">
+              <Stack space="space.050">
+                <Text>{data.relatedWork.note}</Text>
+                {(data.relatedWork.relatedIssues ?? []).map((item) => (
+                  <Text key={item.key}>
+                    Linked Jira issue: <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
+                  </Text>
+                ))}
+                {(data.relatedWork.relatedPages ?? []).map((page) => (
+                  <Text key={page.url}>
+                    Linked Confluence page: <Link href={page.url}>{page.title}</Link>
+                  </Text>
+                ))}
+                {(data.relatedWork.contributors ?? []).map((person) => (
+                  <Text key={`${person.accountId}-${person.role}`}>
+                    {person.role}: {person.displayName}
+                  </Text>
+                ))}
               </Stack>
             </SectionMessage>
           ) : null}

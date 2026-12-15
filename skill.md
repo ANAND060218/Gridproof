@@ -1,28 +1,47 @@
 # gridproof Rovo & MCP Skill
 
-gridproof exposes four read-only, permission-filtered tools through **Rovo** (`rovo:agent`) and **Atlassian MCP** (`rovo:mcp`):
+gridproof exposes **10** permission-filtered tools through **Rovo** (`rovo:agent`) and **Atlassian MCP** (`rovo:mcp`):
 
 | Tool Key | Purpose | Inputs |
 |---|---|---|
 | `search-rfis` | Search stored RFI analyses visible to the signed-in user | `status` (optional), `discipline` (optional) |
-| `get-rfi-context` | Get Jira details, analysis, verified citations, and contract clock events | `issueKey` (required, e.g. `CLSD-17`) |
-| `draft-rfi-answer` | Return an existing verified draft ready for human review (never generates or publishes) | `issueKey` (required) |
-| `check-ruling-freshness` | Check whether similar approved rulings cite an older spec version | `issueKey` (required) |
+| `get-rfi-context` | Get Jira details, analysis, verified citations, and contract clock events | `issueKey` (required, e.g. `RFI-7`) |
+| `draft-rfi-answer` | Get an existing verified RFI draft if ready (never generates or publishes) | `issueKey` (required, e.g. `RFI-7`) |
+| `rfi-log-status` | Summarize open, awaiting, and overdue RFI counts | — |
+| `rfi-stats` | Group visible RFIs by `discipline`, `status`, or `project` | `groupBy` (optional) |
+| `get-spec-hotspots` | List spec sections generating the most RFIs | — |
+| `check-ruling-freshness` | Check whether similar approved rulings cite an older spec version | `issueKey` (required, e.g. `RFI-7`) |
+| `get-related-work` | Surface connected Jira issues, Confluence pages, and contributors via Teamwork Graph (with Jira fallback) | `issueKey` (required, e.g. `RFI-7`) |
+| `get-rfi-evidence` | Return ranked evidence rows, Confluence URLs, pinned versions, and completeness metadata | `issueKey` (required, e.g. `RFI-7`) |
 | `analyze-rfi` | Queue background evidence retrieval and reviewer routing (never approves or publishes) | `issueKey` (required), `force` (optional) |
 
 ## Rules
 - Answer only from returned tool data and cite Jira RFI keys.
-- If a tool reports missing information, `not_analyzed`, or `inaccessibleCount > 0`, state clearly that the record may be incomplete.
+- If a tool reports missing information, `not_analyzed`, `may_be_incomplete`, or `inaccessibleCount > 0`, state clearly that the record may be incomplete.
 - Never claim to have published or sent an official reply; only the assigned human reviewer can approve and publish from the Jira issue panel.
 
 ## Example Prompts
-- "What is the status and governing source for CLSD-17?"
-- "Which RFIs are currently awaiting clarification or overdue?"
-- "Show the verified draft and citations for CLSD-17 without publishing anything."
+1. "Check `get-rfi-context` and `get-rfi-evidence` for RFI-7. Which source governs and what is the contract clock status?"
+2. "Which RFIs are currently awaiting clarification or overdue according to `rfi-log-status`?"
+3. "Queue `analyze-rfi` on RFI-7, then inspect `get-related-work` for connected issues and pages without publishing anything."
 
-## Admin Enablement (External MCP Clients)
-1. Open **Atlassian Administration** > **Apps** > **Sites** > your site > **Connected apps** > **gridproof** > **Tools**.
-2. Enable external MCP tool access for the gridproof tools.
-3. Add the MCP server URL in your client (Claude Desktop, Cursor, or VS Code Copilot):
-   `https://mcp.atlassian.com/forge/d2247687-40a4-4e48-aed6-b73d2453d374`
-4. Complete the Atlassian OAuth consent prompt when connecting.
+## External MCP Setup (Claude Desktop / Cursor)
+1. Open **Atlassian Administration** → **Apps** → **Sites** → your site → **Connected apps** → **gridproof** → **Tools** and enable the tools.
+2. Add the remote MCP server URL to your client config (`mcpServers` / `claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "gridproof": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://mcp.atlassian.com/forge/d2247687-40a4-4e48-aed6-b73d2453d374"
+      ]
+    }
+  }
+}
+```
+
+3. Complete the Atlassian OAuth consent prompt when connecting.

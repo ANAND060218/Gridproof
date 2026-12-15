@@ -15,6 +15,7 @@ import { getRfiProperty } from './services/rfiProperty';
 import { enqueueIssueAnalysis } from './services/rfiAnalysisQueue';
 import { isRfiIssue } from './services/rfiAnalysisEngine';
 import { redactInaccessibleConfluenceData } from './services/confluenceAccess';
+import { getRelatedWorkForIssue } from './services/teamworkGraphContext';
 
 const MAX_RESULTS = 10;
 const MAX_SEARCH_CANDIDATES = 25;
@@ -423,6 +424,76 @@ export async function analyzeRfi(payload = {}, context = {}) {
       note: result.queued
         ? 'Analysis queued as current user. Only the assigned human reviewer can approve and publish an official reply in Jira.'
         : `Analysis is already ${result.status}.`,
+    };
+  });
+}
+
+export async function getRelatedWork(payload = {}, context = {}) {
+  return withTelemetry('get-related-work', async () => {
+    const issueKey = payload.issueKey;
+    if (typeof issueKey !== 'string' || !/^[A-Z][A-Z0-9_]{1,14}-\d+$/i.test(issueKey)) {
+      throw new Error('Provide a valid Jira issue key, such as RFI-7.');
+    }
+    const issue = await getVisibleIssue(issueKey);
+    if (!issue) {
+      throw new Error(`You cannot access Jira issue ${issueKey}; no related work was returned.`);
+    }
+    let userId = context?.principal?.accountId ?? context?.accountId ?? null;
+    if (!userId) {
+      const meResponse = await api.asUser().requestJira(route`/rest/api/3/myself`);
+      if (meResponse.ok) {
+        const me = await meResponse.json();
+        userId = me?.accountId ?? null;
+      }
+    }
+    return getRelatedWorkForIssue({
+      issueKey,
+      issueId: issue.id ?? null,
+      cloudId: context?.cloudId ?? null,
+      userId,
+    });
+  });
+}
+
+export async function getRfiEvidence(payload = {}) {
+  return withTelemetry('get-rfi-evidence', async () => {
+    const context = await getVisibleRfiContext(payload.issueKey);
+    const analysis = context.record?.analysis;
+    if (!analysis) {
+      return {
+        issueKey: context.issue.issueKey,
+        status: 'not_analyzed',
+        evidence: [],
+        completeness: 'incomplete',
+        limitations: 'RFI has not been analyzed yet.',
+      };
+    }
+    const evidence = (analysis.evidenceRows ?? []).map((row, index) => ({
+      rank: index + 1,
+      marker: row.marker,
+      sourceType: row.sourceType,
+      type: row.type,
+      reference: row.reference,
+      version: row.version,
+      governing: Boolean(row.governing),
+      restricted: Boolean(row.restricted),
+      url: row.url ?? null,
+      extractedValue: row.extractedValue,
+    }));
+    const hasRestricted = evidence.some((item) => item.restricted);
+    return {
+      issueKey: context.issue.issueKey,
+      status: context.record.status,
+      governingSource: analysis.governingSource ?? null,
+      precedenceReason: analysis.precedenceReason ?? null,
+      verifiedCount: analysis.verifiedCount ?? 0,
+      flaggedCount: analysis.flaggedCount ?? 0,
+      evidence,
+      completeness: hasRestricted || (analysis.incompleteNotices?.length ?? 0) > 0 ? 'may_be_incomplete' : 'complete',
+      limitations: [
+        ...(analysis.incompleteNotices ?? []),
+        'Drawing/CAD files are not parsed unless attached as vector PDFs.',
+      ].join(' '),
     };
   });
 }

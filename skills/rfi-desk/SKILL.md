@@ -1,7 +1,7 @@
 ---
 name: rfi-desk
 description: Help construction teams inspect RFI status, retrieve recorded context, and check whether an engineer-reviewed answer is ready.
-allowed-tools: search-rfis get-rfi-context draft-rfi-answer rfi-log-status rfi-stats get-spec-hotspots check-ruling-freshness analyze-rfi
+allowed-tools: search-rfis get-rfi-context draft-rfi-answer rfi-log-status rfi-stats get-spec-hotspots check-ruling-freshness get-related-work get-rfi-evidence analyze-rfi
 ---
 
 # gridproof RFI Desk
@@ -15,6 +15,8 @@ Use the gridproof tools to report only information available to the current user
 - Use `rfi-stats` to group visible RFIs by `discipline`, `status`, or `project`.
 - Use `get-spec-hotspots` to list the specification sections cited most frequently across visible RFIs.
 - Use `check-ruling-freshness` to check whether similar approved rulings for an RFI cite an older Confluence page version.
+- Use `get-related-work` to retrieve connected Jira issues, Confluence pages, and contributors via Teamwork Graph (with transparent Jira fallback) for provenance.
+- Use `get-rfi-evidence` to inspect ranked citations, Confluence URLs, pinned versions, and completeness metadata.
 - Use `analyze-rfi` only when asked to queue or refresh evidence analysis for a Jira RFI; it never approves or publishes an official reply.
 
 Never publish a response to a subcontractor, approve a draft, or present an unverified claim as a specification requirement. Only a named reviewer can authorize an official reply.

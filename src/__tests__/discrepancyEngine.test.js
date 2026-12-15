@@ -41,4 +41,15 @@ describe('analyzeDiscrepancies', () => {
 
     expect(result.hasDiscrepancy).toBe(false);
   });
+
+  it('reports 25.4 mm and 1 inch as equivalent rather than a conflict', () => {
+    const result = analyzeDiscrepancies([
+      { type: 'Drawing Note', title: 'Drawing', text: 'Embedment 1 inch.' },
+      { type: 'Specification Section', title: 'Spec', versionNumber: 2, text: 'Embedment 25.4 mm.' },
+    ]);
+
+    expect(result.hasDiscrepancy).toBe(false);
+    expect(result.hasEquivalence).toBe(true);
+    expect(result.summary).toContain('Equivalent values');
+  });
 });
