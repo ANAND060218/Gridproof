@@ -276,8 +276,6 @@ resources:
       entry: jira-global-page.jsx
       entry-2: jira-issue-panel.jsx
       entry-3: confluence-byline.jsx
-  - key: csv-download-frame
-    path: src/frontend/csv-download-frame
   - key: rfi-report-frame
     path: src/frontend/rfi-report-frame
 app:

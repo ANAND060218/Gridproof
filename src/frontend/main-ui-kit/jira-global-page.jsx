@@ -6,7 +6,6 @@ import ForgeReconciler, {
   BarChart,
   DynamicTable,
   EmptyState,
-  Frame,
   Heading,
   Inline,
   Label,
@@ -21,7 +20,6 @@ import ForgeReconciler, {
   TabPanel,
   Tabs,
   Text,
-  TextArea,
   Textfield,
   xcss,
 } from '@forge/react';
@@ -95,7 +93,6 @@ const App = () => {
   const [llmEnabled, setLlmEnabled] = useState(false);
   const [syncNativeJiraFields, setSyncNativeJiraFields] = useState(false);
   const [healthChecks, setHealthChecks] = useState([]);
-  const [auditCsv, setAuditCsv] = useState('');
   const [gapTasks, setGapTasks] = useState({});
 
   const refresh = async () => {
@@ -196,20 +193,6 @@ const App = () => {
     try {
       const res = await invoke('runHealthCheck');
       setHealthChecks(res.checks ?? []);
-    } catch (actionError) {
-      setError(actionError.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleExportCsv = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const res = await invoke('exportRfiAuditCsv');
-      setAuditCsv(res.csv ?? '');
-      setResult(`Exported ${res.rowCount ?? 0} RFI row(s) to CSV below.`);
     } catch (actionError) {
       setError(actionError.message);
     } finally {
@@ -466,31 +449,6 @@ const App = () => {
                   rowsPerPage={15}
                   defaultPage={1}
                 />
-                <Stack space="space.100">
-                  <Frame resource="csv-download-frame" />
-                  <ButtonGroup>
-                    <Button appearance="subtle" isDisabled={busy} onClick={handleExportCsv}>
-                      Preview CSV Text
-                    </Button>
-                    {auditCsv ? (
-                      <Button appearance="subtle" onClick={() => setAuditCsv('')}>
-                        Hide CSV
-                      </Button>
-                    ) : null}
-                  </ButtonGroup>
-                </Stack>
-                {auditCsv ? (
-                  <Stack space="space.050">
-                    <Label labelFor="audit-csv-output">Audit CSV Preview</Label>
-                    <TextArea
-                      id="audit-csv-output"
-                      label="Audit CSV (copyable)"
-                      value={auditCsv}
-                      minimumRows={6}
-                      onChange={() => { }}
-                    />
-                  </Stack>
-                ) : null}
               </Stack>
             ) : (
               <EmptyState

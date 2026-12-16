@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "forge build",
-    "build:frame": "esbuild src/frontend/csv-download-frame/src.js --bundle --outfile=src/frontend/csv-download-frame/bundle.js && esbuild src/frontend/rfi-report-frame/src.js --bundle --outfile=src/frontend/rfi-report-frame/bundle.js",
+    "build:frame": "esbuild src/frontend/rfi-report-frame/src.js --bundle --outfile=src/frontend/rfi-report-frame/bundle.js",
     "test": "jest --runInBand"
   },
   "dependencies": {
