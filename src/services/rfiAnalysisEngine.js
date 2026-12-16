@@ -26,7 +26,16 @@ export function isRfiIssue(issue, config = null) {
     || /^\s*\[?RFI(?:-\d+)?\]?[:\s-]/i.test(summary);
 }
 
-function getDiscipline(text) {
+const DEFAULT_NON_DRAWING_PREFIXES = ['RFI', 'CO', 'ASI', 'CLSD', 'ENGS', 'UL', 'ASTM', 'NFPA', 'ANSI', 'ISO', 'AISC', 'ACI'];
+
+function getDiscipline(text, disciplineKeywords = null) {
+  if (disciplineKeywords && typeof disciplineKeywords === 'object') {
+    for (const [disc, words] of Object.entries(disciplineKeywords)) {
+      if (Array.isArray(words) && words.some((w) => text.toLowerCase().includes(String(w).toLowerCase()))) {
+        return disc;
+      }
+    }
+  }
   if (/\bfire\s?stop(?:ping)?\b|\brated wall\b|\bfire damper\b/i.test(text)) {
     return 'fire-life-safety';
   }
@@ -63,7 +72,7 @@ const LOCATION_PATTERN = /\b(?:[Gg]rid|[Zz]one|[Aa]rea|[Rr]oom|[Bb]ay|[Cc]olumn|
 const PREFIXED_DRAWING_PATTERN = /\b(?:Drawing|Dwg|Sheet)\s+([A-Z]{1,3}[- ]?\d{2,}[A-Z]?)\b/g;
 const HYPHEN_DRAWING_PATTERN = /\b([A-Z]{1,3}-\d{2,}[A-Z]?)\b/g;
 
-export function getUnverifiedDrawings(text, { nonDrawingPrefixes = ['RFI', 'CO', 'ASI'] } = {}) {
+export function getUnverifiedDrawings(text, { nonDrawingPrefixes = DEFAULT_NON_DRAWING_PREFIXES } = {}) {
   const excluded = new Set(nonDrawingPrefixes.map((p) => p.toUpperCase()));
   const found = [];
   for (const match of String(text ?? '').matchAll(PREFIXED_DRAWING_PATTERN)) {
@@ -89,7 +98,7 @@ export function analyzeRfiQuestion({ summary = '', description = '', config = nu
 
   const questionText = [summary, toPlainText(description)].filter(Boolean).join('\n').trim();
   const missingInformation = [];
-  const nonDrawingPrefixes = config?.nonDrawingPrefixes ?? ['RFI', 'CO', 'ASI'];
+  const nonDrawingPrefixes = config?.nonDrawingPrefixes ?? DEFAULT_NON_DRAWING_PREFIXES;
   const drawings = getUnverifiedDrawings(questionText, { nonDrawingPrefixes });
 
   if (!questionText) {
@@ -112,7 +121,7 @@ export function analyzeRfiQuestion({ summary = '', description = '', config = nu
 
   return {
     status: missingInformation.length > 0 ? 'awaiting_clarification' : 'evidence_pending',
-    discipline: getDiscipline(questionText),
+    discipline: getDiscipline(questionText, config?.disciplineKeywords ?? null),
     urgency: getUrgency(questionText),
     impactFlags: getImpactFlags(questionText),
     unverifiedDrawings: drawings,

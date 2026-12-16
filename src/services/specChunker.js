@@ -1,5 +1,6 @@
 const SECTION_HEADING = /^\s*(?:section\s+)?(\d{2}\s\d{2}\s\d{2})\s*(?:[—–:-]\s*|\s+)(.+?)\s*$/i;
-const CLAUSE_HEADING = /^\s*(?:clause\s+)?(\d+(?:\.\d+){1,3})\s*(?:[—–:-]\s*|\s+)(.+?)\s*$/i;
+const MEASUREMENT_UNIT_PREFIX = /^(?:mm|cm|m|km|in|inch|inches|ft|feet|yd|psi|ksi|kpa|mpa|gpa|kn|kg|lb|lbs)\b/i;
+const CLAUSE_HEADING = /^\s*(?:clause\s+)?(\d+(?:\.\d+){1,3})\s*(?:[—–:-]\s*|\s+)([A-Z][^\r\n]+?)\s*$/;
 
 function collectText(node, lines) {
   if (!node || typeof node !== 'object') {
@@ -54,7 +55,9 @@ export function chunkSpecPage({ pageId, pageTitle, versionNumber, body }) {
   let current = null;
 
   for (const line of lines) {
-    const match = line.match(SECTION_HEADING) ?? line.match(CLAUSE_HEADING);
+    const clauseMatch = line.match(CLAUSE_HEADING);
+    const validClause = clauseMatch && !MEASUREMENT_UNIT_PREFIX.test(clauseMatch[2]) ? clauseMatch : null;
+    const match = line.match(SECTION_HEADING) ?? validClause;
     if (match) {
       if (current) {
         sections.push(current);

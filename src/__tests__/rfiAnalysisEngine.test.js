@@ -79,4 +79,13 @@ describe('RFI analysis engine', () => {
     expect(analysis.missingInformation).toContain('Exact grid/zone or room location');
     expect(analysis.missingInformation).toContain('Affected drawing sheet or detail');
   });
+
+  it('excludes issue/code prefixes like CLSD-17 and UL-1479 from drawing sheets', () => {
+    expect(getUnverifiedDrawings('See CLSD-17 and UL-1479 tested system.')).toEqual([]);
+    const analysis = analyzeRfiQuestion({
+      summary: '[RFI-20] Firestop at Grid B2',
+      description: 'Confirm UL-1479 firestop system referenced in CLSD-17 at Grid B2.',
+    });
+    expect(analysis.missingInformation).toContain('Affected drawing sheet or detail');
+  });
 });

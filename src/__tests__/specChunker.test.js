@@ -86,4 +86,16 @@ describe('chunkSpecPage', () => {
       body: '',
     })).toThrow('positive page version');
   });
+
+  it('does not split measurement lines like "1.5 m clearance" as headings', () => {
+    const chunks = chunkSpecPage({
+      pageId: 'page-2',
+      pageTitle: 'MEP Spec',
+      versionNumber: 1,
+      body: '23 05 00 — HVAC Ducts\n1.5 m clearance is required below all main trunk ducts.',
+    });
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0].sectionNumber).toBe('23 05 00');
+    expect(chunks[0].text).toContain('1.5 m clearance');
+  });
 });

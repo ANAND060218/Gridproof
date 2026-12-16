@@ -130,15 +130,34 @@ describe('RFI Jira issue property', () => {
     );
   });
 
-  it('rejects snapshots larger than Jira allows without making a request', async () => {
+  it('strips raw Confluence excerpts and drafts from properties so large drafts stay under 32 KB', async () => {
     getRfiRecord.mockResolvedValue({
       issue_key: 'ENG-42',
       status: 'awaiting_review',
-      analysis: { draft: 'x'.repeat(33000) },
+      analysis: {
+        draft: 'x'.repeat(40000),
+        evidenceRows: [{ marker: 'SPEC-1', extractedValue: 'Secret spec text' }],
+        governingSource: 'CO-04',
+      },
       updated_at: '2026-12-11 12:00:00',
     });
 
-    await expect(syncRfiProperty('ENG-42')).rejects.toThrow('32,768-byte issue-property limit');
+    const result = await syncRfiProperty('ENG-42');
+    expect(result.analysis.draft).toBeUndefined();
+    expect(result.analysis.evidenceRows).toBeUndefined();
+    expect(result.analysis.governingSource).toBe('CO-04');
+    expect(requestJira).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects metadata snapshots larger than Jira allows without making a request', async () => {
+    getRfiRecord.mockResolvedValue({
+      issue_key: 'ENG-42',
+      status: 'awaiting_clarification',
+      analysis: { missingInformation: ['x'.repeat(33000)] },
+      updated_at: '2026-12-11 12:00:00',
+    });
+
+    await expect(syncRfiProperty('ENG-42')).rejects.toThrow('32,768-byte');
     expect(requestJira).not.toHaveBeenCalled();
   });
 });

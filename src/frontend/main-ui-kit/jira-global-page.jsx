@@ -91,7 +91,8 @@ const App = () => {
   const [rfiIssueTypesText, setRfiIssueTypesText] = useState('rfi, request for information');
   const [replyMode, setReplyMode] = useState('auto');
   const [responseDays, setResponseDays] = useState('5');
-  const [llmEnabled, setLlmEnabled] = useState(true);
+  const [llmEnabled, setLlmEnabled] = useState(false);
+  const [syncNativeJiraFields, setSyncNativeJiraFields] = useState(false);
   const [healthChecks, setHealthChecks] = useState([]);
   const [auditCsv, setAuditCsv] = useState('');
   const [gapTasks, setGapTasks] = useState({});
@@ -106,7 +107,8 @@ const App = () => {
     }
     setReplyMode(nextData?.settings?.replyMode ?? 'auto');
     setResponseDays(String(nextData?.settings?.responseDays ?? 5));
-    setLlmEnabled(nextData?.settings?.llmEnabled !== false);
+    setLlmEnabled(nextData?.settings?.llmEnabled === true);
+    setSyncNativeJiraFields(nextData?.settings?.syncNativeJiraFields === true);
   };
 
   useEffect(() => {
@@ -159,6 +161,7 @@ const App = () => {
         replyMode,
         responseDays,
         llmEnabled,
+        syncNativeJiraFields,
       });
       setResult('Setup wizard configuration saved.');
       await refresh();
@@ -462,7 +465,23 @@ const App = () => {
                   rowsPerPage={15}
                   defaultPage={1}
                 />
-                <ButtonGroup>
+                <Stack space="space.050">
+              <Label labelFor="sync-native-fields">Step 3d: Native Jira Due Date & Priority Sync (opt-in)</Label>
+              <Select
+                id="sync-native-fields"
+                label="Step 3d: Native Jira Due Date & Priority Sync (opt-in)"
+                value={{
+                  label: syncNativeJiraFields ? 'Enabled (sync SLA deadline to Due date & urgency to Priority)' : 'Disabled (keep Jira native Due date & Priority untouched)',
+                  value: syncNativeJiraFields ? 'enabled' : 'disabled',
+                }}
+                options={[
+                  { label: 'Disabled (keep Jira native Due date & Priority untouched)', value: 'disabled' },
+                  { label: 'Enabled (sync SLA deadline to Due date & urgency to Priority)', value: 'enabled' },
+                ]}
+                onChange={(option) => setSyncNativeJiraFields(option?.value === 'enabled')}
+              />
+            </Stack>
+            <ButtonGroup>
                   <Button isDisabled={busy} onClick={handleExportCsv}>
                     Export Audit CSV
                   </Button>
@@ -597,6 +616,22 @@ const App = () => {
                   { label: 'Disabled (deterministic extractive draft only)', value: 'disabled' },
                 ]}
                 onChange={(option) => setLlmEnabled(option?.value !== 'disabled')}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="sync-native-fields">Step 3d: Native Jira Due Date & Priority Sync (opt-in)</Label>
+              <Select
+                id="sync-native-fields"
+                label="Step 3d: Native Jira Due Date & Priority Sync (opt-in)"
+                value={{
+                  label: syncNativeJiraFields ? 'Enabled (sync SLA deadline to Due date & urgency to Priority)' : 'Disabled (keep Jira native Due date & Priority untouched)',
+                  value: syncNativeJiraFields ? 'enabled' : 'disabled',
+                }}
+                options={[
+                  { label: 'Disabled (keep Jira native Due date & Priority untouched)', value: 'disabled' },
+                  { label: 'Enabled (sync SLA deadline to Due date & urgency to Priority)', value: 'enabled' },
+                ]}
+                onChange={(option) => setSyncNativeJiraFields(option?.value === 'enabled')}
               />
             </Stack>
             <ButtonGroup>

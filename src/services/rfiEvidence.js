@@ -253,13 +253,39 @@ function getGrid(text) {
     .toLowerCase() ?? null;
 }
 
-function extractLocationTokens(text) {
-  const tokens = new Set();
-  for (const match of String(text ?? '').matchAll(/\b(?:grid|zone|area|room|bay|column|level)\s+([A-Za-z0-9-]+(?:\s+[A-Za-z0-9-]+)?)/gi)) {
-    tokens.add(match[0].toLowerCase().replace(/\s+/g, ' ').trim());
-    tokens.add(match[1].toLowerCase().replace(/[\s-]/g, ''));
+const LOCATION_KEYWORDS = '(?:grid|zone|area|room|bay|column|level)';
+
+function extractStructuredLocations(text) {
+  const byKind = {
+    grid: new Set(),
+    room: new Set(),
+    bay: new Set(),
+    column: new Set(),
+    zone: new Set(),
+    level: new Set(),
+    area: new Set(),
+  };
+  const pattern = new RegExp(
+    `\\b(${LOCATION_KEYWORDS})\\s+([A-Za-z0-9-]+)(?!\\s*${LOCATION_KEYWORDS})`,
+    'gi',
+  );
+  for (const match of String(text ?? '').matchAll(pattern)) {
+    const kind = match[1].toLowerCase();
+    const val = match[2].toLowerCase().replace(/[\s-]/g, '');
+    if (byKind[kind] && val && !new RegExp(`^${LOCATION_KEYWORDS}$`, 'i').test(val)) {
+      byKind[kind].add(val);
+    }
   }
-  return tokens;
+  // Ensure explicit grid regex also captures multi-token forms like "Grid B-4"
+  const explicitGrid = getGrid(String(text ?? ''));
+  if (explicitGrid) {
+    byKind.grid.add(explicitGrid);
+  }
+  return byKind;
+}
+
+function setsIntersect(a, b) {
+  return [...a].some((item) => b.has(item));
 }
 
 function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusNames = ['Approved', 'Done'] } = {}) {
@@ -272,7 +298,7 @@ function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusName
     ? allowedNames.has(statusName.toLowerCase())
     : /^(?:done|resolved|approved|closed)$/i.test(statusCategory);
 
-  if (!statusApproved || !/approved\s+change\s+order/i.test(text)) {
+  if (!statusApproved) {
     return {
       source: null,
       note: `Candidate change order ${issueKey} was not used because Jira status "${statusName || statusCategory || 'unknown'}" is not in approvedStatusNames.`,
@@ -281,19 +307,36 @@ function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusName
 
   const isProjectWide = /\b(?:scope:\s*)?project[- ]wide\b/i.test(text);
   if (!isProjectWide) {
-    const questionGrid = getGrid(questionText);
-    const changeOrderGrid = getGrid(text);
-    const questionTokens = extractLocationTokens(questionText);
-    const coTokens = extractLocationTokens(text);
-    const gridMatch = Boolean(questionGrid && changeOrderGrid && questionGrid === changeOrderGrid);
-    const tokenOverlap = [...coTokens].some((token) => questionTokens.has(token));
+    const qLoc = extractStructuredLocations(questionText);
+    const coLoc = extractStructuredLocations(text);
+    const specificKinds = ['grid', 'room', 'bay', 'column', 'zone'];
 
-    if (!gridMatch && !tokenOverlap) {
+    // If any specific sub-location kind appears in both CO and RFI, it must match (e.g. Level 3 Grid B4 != Level 3 Grid C2)
+    let hasSpecificConflict = false;
+    let hasSpecificMatch = false;
+    for (const kind of specificKinds) {
+      if (qLoc[kind].size > 0 && coLoc[kind].size > 0) {
+        if (setsIntersect(qLoc[kind], coLoc[kind])) {
+          hasSpecificMatch = true;
+        } else {
+          hasSpecificConflict = true;
+        }
+      }
+    }
+
+    const broadOverlap = setsIntersect(qLoc.level, coLoc.level) || setsIntersect(qLoc.area, coLoc.area);
+    const coHasAnyLocation = Object.values(coLoc).some((s) => s.size > 0);
+    const matched = !hasSpecificConflict && (hasSpecificMatch || (broadOverlap && coLoc.grid.size === 0));
+
+    if (!matched) {
+      const scopeHint = coLoc.grid.size > 0
+        ? `Grid ${[...coLoc.grid][0]}`
+        : [...coLoc.room, ...coLoc.zone, ...coLoc.level][0] ?? null;
       return {
         source: null,
-        note: coTokens.size === 0
+        note: !coHasAnyLocation
           ? `A change order (${issueKey}) may apply; review scope manually.`
-          : `Change order ${issueKey} applies only to ${changeOrderGrid ? `Grid ${changeOrderGrid}` : [...coTokens][0]}; the RFI location does not match that scope.`,
+          : `Change order ${issueKey} applies only to ${scopeHint}; the RFI location does not match that scope.`,
       };
     }
   }
@@ -372,16 +415,27 @@ async function getApplicableChangeOrder(issueKey, questionText, userId, projectK
   };
 }
 
-function sourceSentences(text, marker) {
-  return text.split(/(?<=[.!?])\s+|\r?\n/)
+function sourceSentences(text, marker, questionText = '') {
+  const all = text.split(/(?<=[.!?])\s+|\r?\n/)
     .map((sentence) => sentence.trim())
-    .filter((sentence) => sentence && !/^\d{2}\s\d{2}\s\d{2}\s*[—–:-]/.test(sentence))
-    .map((sentence) => `${sentence.replace(/[.!?]+$/, '')} [${marker}].`);
+    .filter((sentence) => sentence && !/^\d{2}\s\d{2}\s\d{2}\s*[—–:-]/.test(sentence));
+  const terms = getTerms(questionText);
+  const scored = all.map((sentence, idx) => {
+    const lower = sentence.toLowerCase();
+    const hasMeasurement = /\d+(?:\.\d+)?\s?(?:mm|cm|m|inches?|ft|feet|mpa|kpa|psi|ksi)\b/i.test(sentence);
+    const termHits = terms.reduce((s, t) => s + (lower.includes(t) ? 1 : 0), 0);
+    return { sentence, idx, score: (hasMeasurement ? 3 : 0) + termHits };
+  });
+  const top = [...scored]
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, 2)
+    .sort((a, b) => a.idx - b.idx);
+  return top.map(({ sentence }) => `${sentence.replace(/[.!?]+$/, '')} [${marker}].`);
 }
 
-function createDraft(winner, reason) {
-  const sentences = sourceSentences(winner.text, winner.marker);
-  sentences.push(`Governing source: ${winner.title}; ${reason.replace(/[.!?]+$/, '')} [${winner.marker}].`);
+function createDraft(winner, reason, questionText = '') {
+  const sentences = sourceSentences(winner.text, winner.marker, questionText);
+  sentences.push(`Governing authority: ${winner.title}; ${reason.replace(/[.!?]+$/, '')} [${winner.marker}].`);
   return sentences.join(' ');
 }
 
@@ -491,7 +545,7 @@ export async function retrieveRfiEvidence({
     }));
   const sources = [...specSources, ...(changeOrderResult.source ? [changeOrderResult.source] : []), ...pdfSources];
   const precedence = resolvePrecedence(sources, config?.precedenceOrder);
-  const deterministicDraft = createDraft(precedence.winner, precedence.reason);
+  const deterministicDraft = createDraft(precedence.winner, precedence.reason, questionText);
   const usageStore = typeof getLlmUsageCount === 'function' && typeof incrementLlmUsage === 'function'
     ? { getCount: getLlmUsageCount, increment: incrementLlmUsage }
     : null;

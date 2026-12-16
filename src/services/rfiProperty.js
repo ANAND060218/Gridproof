@@ -50,6 +50,51 @@ export async function getRfiProperty(issueKey, userId) {
   return { ...value, analysis };
 }
 
+function buildCompactPropertyAnalysis(analysis = {}) {
+  return {
+    status: analysis.status ?? null,
+    discipline: analysis.discipline ?? null,
+    urgency: analysis.urgency ?? null,
+    impactFlags: analysis.impactFlags ?? null,
+    evidenceComplete: Boolean(analysis.evidenceComplete),
+    governingSource: analysis.governingSource ?? null,
+    precedenceReason: analysis.precedenceReason ?? null,
+    specPageId: analysis.specPageId ?? null,
+    specPageTitle: analysis.specPageTitle ?? null,
+    specPageVersion: analysis.specPageVersion ?? null,
+    evidenceHash: analysis.evidenceHash ?? null,
+    draftMode: analysis.draftMode ?? null,
+    verifiedCount: analysis.verifiedCount ?? 0,
+    flaggedCount: analysis.flaggedCount ?? 0,
+    missingInformation: analysis.missingInformation ?? [],
+    assignedReviewer: analysis.assignedReviewer ?? null,
+    suggestedReviewer: analysis.suggestedReviewer
+      ? {
+          accountId: analysis.suggestedReviewer.accountId,
+          displayName: analysis.suggestedReviewer.displayName,
+          source: analysis.suggestedReviewer.source,
+        }
+      : null,
+    approvedBy: analysis.approvedBy ?? null,
+    approvedByName: analysis.approvedByName ?? null,
+    approvedAt: analysis.approvedAt ?? null,
+    replyMode: analysis.replyMode ?? null,
+  };
+}
+
+function compactCitations(citations = []) {
+  return citations.slice(0, 15).map((citation) => ({
+    marker: citation.marker ?? citation.id ?? null,
+    sourceType: citation.sourceType ?? 'confluence',
+    pageId: citation.pageId ?? null,
+    pageTitle: citation.pageTitle ?? null,
+    versionNumber: citation.versionNumber ?? null,
+    sectionNumber: citation.sectionNumber ?? null,
+    issueKey: citation.issueKey ?? null,
+    verified: Boolean(citation.verified),
+  }));
+}
+
 export async function syncRfiProperty(issueKey, userId) {
   const record = await getRfiRecord(issueKey);
   if (!record) {
@@ -60,18 +105,26 @@ export async function syncRfiProperty(issueKey, userId) {
     listCitations(issueKey),
     listClockEvents(issueKey),
   ]);
+
+  // Never mirror Confluence excerpt text or full drafts into Jira issue properties;
+  // excerpts stay in Forge SQL and are redacted per-user via confluenceAccess.js on read.
   const value = {
     schemaVersion: 1,
     issueKey,
     status: record.status,
-    analysis: record.analysis,
-    citations,
-    clockEvents,
+    analysis: buildCompactPropertyAnalysis(record.analysis),
+    citations: compactCitations(citations),
+    clockEvents: clockEvents.slice(-20),
     updatedAt: record.updated_at,
   };
-  const serializedValue = JSON.stringify(value);
+  let serializedValue = JSON.stringify(value);
   if (Buffer.byteLength(serializedValue, 'utf8') > MAX_PROPERTY_BYTES) {
-    throw new Error(`gridproof analysis for ${issueKey} exceeds Jira's 32,768-byte issue-property limit.`);
+    value.citations = value.citations.slice(0, 5);
+    value.clockEvents = value.clockEvents.slice(-5);
+    serializedValue = JSON.stringify(value);
+  }
+  if (Buffer.byteLength(serializedValue, 'utf8') > MAX_PROPERTY_BYTES) {
+    throw new Error(`gridproof metadata property for ${issueKey} exceeds Jira's 32,768-byte limit.`);
   }
 
   const response = await api.asUser(userId).requestJira(

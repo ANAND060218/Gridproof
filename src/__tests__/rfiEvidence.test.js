@@ -318,4 +318,28 @@ describe('retrieveRfiEvidence', () => {
     expect(result.analysis.governingSource).toContain('03 30 00');
     expect(result.analysis.draft).not.toContain('275 mm');
   });
+
+  it('does not apply a Level 3 Grid B4 change order to Level 3 Grid C2, and accepts status-approved CO without literal phrase', async () => {
+    requestJira.mockResolvedValue(response({
+      fields: {
+        summary: 'CO-04 slab revision',
+        description: 'At Level 3 Grid B4 only, use a 250 mm slab.',
+        status: { name: 'Approved', statusCategory: { key: 'done' } },
+      },
+    }));
+
+    const mismatched = await retrieveRfiEvidence({
+      questionText: 'Concrete slab at Level 3 Grid C2, Drawing S-204.',
+      projectKey: 'ENG',
+      existingAnalysis: { specPageId: 'page-1', changeOrderKey: 'ENG-44' },
+    });
+    expect(mismatched.analysis.governingSource).toContain('03 30 00');
+
+    const matched = await retrieveRfiEvidence({
+      questionText: 'Concrete slab at Level 3 Grid B4, Drawing S-204.',
+      projectKey: 'ENG',
+      existingAnalysis: { specPageId: 'page-1', changeOrderKey: 'ENG-44' },
+    });
+    expect(matched.analysis.governingSource).toContain('CO-04');
+  });
 });

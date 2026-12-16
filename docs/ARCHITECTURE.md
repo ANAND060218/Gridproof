@@ -1,33 +1,58 @@
 # gridproof Architecture
 
-gridproof runs entirely on **Atlassian Forge** (`nodejs24.x`, `Runs on Atlassian` eligible) with zero external servers or third-party APIs.
-
-## Manifest Modules
-- **`sql` (`main`, MySQL)**: `rfi_records`, `citations`, `clock_events`, `approved_clarifications`, `approved_rulings`, `seeded_resources`, `app_settings`, `spec_chunks`.
-- **`jira:issuePanel` (`jira-issue-panel`)**: Native UI Kit panel (`src/frontend/main-ui-kit/jira-issue-panel.jsx` -> `src/resolvers/jira-issue-panel.js`).
-- **`jira:globalPage` (`jira-global-page`)**: Native UI Kit 3-tab RFI Log, Spec Hotspots, and Setup Wizard (`src/frontend/main-ui-kit/jira-global-page.jsx` -> `src/resolvers/jira-global-page.js`).
-- **`trigger` + `consumer`**: `avi:jira:created:issue` -> `@forge/events` queue (`rfi-analysis-queue` -> `rfiAnalysisConsumer.js`); `avi:forge:installed:app` / `upgraded` -> `schema-migration-queue`.
-- **`scheduledTrigger` (`due-soon-reminder-trigger`)**: Daily check (`interval: day`) for open RFIs due within 1 business day (`dueSoonReminder.js`).
-- **`rovo:agent` (`rfi-desk-agent`) + `rovo:skill` (`rfi-desk-skill`) + `rovo:mcp` (`rovo-mcp`)**: Four read-only GET actions (`search-rfis`, `get-rfi-context`, `draft-rfi-answer`, `rfi-log-status`) in `src/rovo-rfi.js`.
-
-## Data Flow
+All code runs **100% on Atlassian** (`nodejs24.x`, `arm64`, UI Kit `render: native`, Forge SQL, `@forge/events`, zero `permissions.external` egress).
 
 ```mermaid
-flowchart TD
-  JiraCreate["Jira Issue Created (avi:jira:created:issue)"] --> Queue["@forge/events: rfi-analysis-queue"]
-  IssuePanel["Jira Issue Panel (UI Kit)"] -->|"Analyze / Clarify"| Queue
-  Queue --> Consumer["rfiAnalysisConsumer.js"]
-  Consumer -->|"Pure Engine"| Engine["rfiAnalysisEngine.js (Discipline, Urgency, Missing Info)"]
-  Engine -->|"Missing Info"| Hold["Pause Contract Clock + Awaiting Clarification"]
-  Engine -->|"Complete"| Evidence["rfiEvidence.js (Confluence v2 + Jira CO)"]
-  Evidence --> Precedence["precedenceEngine.js & discrepancyEngine.js"]
-  Precedence --> Verifier["citationVerifier.js + llmDrafter.js (Extractive Fallback)"]
-  Verifier --> Router["reviewerRouter.js (Teamwork Graph + Jira Fallback)"]
-  Router --> Storage["Forge SQL + Jira Property (plumbline-analysis)"]
-  Storage --> IssuePanel
-  IssuePanel -->|"Approve & Publish (Reviewer Only)"| Publish["Public Jira/JSM Comment + Internal Audit Comment + Close Clock"]
-  Publish --> Precedents["approved_rulings (Similar RFI Reuse)"]
-  Storage --> GlobalPage["Global Page: RFI Log, Spec Hotspots, CSV Export"]
-  Storage --> RovoMCP["Rovo Agent & rovo:mcp (Read-Only Tools)"]
-  Sched["scheduledTrigger (daily)"] --> Reminder["dueSoonReminder.js"]
+flowchart TB
+  subgraph AtlassianUI["Atlassian Surfaces (UI Kit render: native)"]
+    Panel["jira:issuePanel<br/>gridproof Sign-Off Desk"]
+    Global["jira:globalPage<br/>RFI Log, Spec Hotspots & Setup Wizard"]
+    Byline["confluence:contentBylineItem<br/>Spec Citations & Stale Ruling Alert"]
+  end
+
+  subgraph AsyncPipeline["Event Queue & Scheduled Jobs (@forge/events)"]
+    Trigger["avi:jira:created:issue"] --> Queue["rfi-analysis-queue"]
+    Queue --> Consumer["rfiAnalysisConsumer.js<br/>(asUser impersonation)"]
+    Cron["scheduledTrigger (daily)"] --> Reminder["dueSoonReminder.js"]
+  end
+
+  subgraph PureEngines["Pure-JS Engines (No Forge Imports)"]
+    Analysis["rfiAnalysisEngine.js"]
+    Chunker["specChunker.js"]
+    Precedence["precedenceEngine.js"]
+    Verifier["citationVerifier.js"]
+    Discrepancy["discrepancyEngine.js"]
+    Clock["contractClock.js"]
+    Docs["pdfExtractor.js & docxExtractor.js"]
+  end
+
+  subgraph StorageAndGraph["Storage, Access Control & Context"]
+    SQL["Forge SQL (main)<br/>rfi_records, citations, clock_events, spec_chunks, approved_rulings, app_settings, llm_usage"]
+    Prop["Jira Issue Property (plumbline-analysis)<br/>Compact metadata only (no excerpts)"]
+    Access["confluenceAccess.js<br/>Read-time asUser() redaction"]
+    TWG["Teamwork Graph API<br/>reviewerRouter.js & teamworkGraphContext.js (JQL fallback)"]
+  end
+
+  subgraph RovoMCP["Rovo Agent & External MCP (10 Tools)"]
+    Rovo["rovo:agent + rovo:skill + rovo:mcp"]
+    Handler["src/rovo-rfi.js"]
+  end
+
+  Panel --> Consumer
+  Global --> SQL
+  Byline --> SQL
+  Consumer --> PureEngines
+  Consumer --> Docs
+  Consumer --> TWG
+  Consumer --> SQL
+  Consumer --> Prop
+  Panel --> Access
+  Handler --> Access
+  Rovo --> Handler
 ```
+
+## Manifest Modules
+- **UI Kit:** `jira:globalPage`, `jira:issuePanel`, `confluence:contentBylineItem`
+- **Storage & AI:** `sql` (`engine: mysql`), `llm` (`model: [claude]`, opt-in)
+- **Automation:** `trigger` (`avi:jira:created:issue`, `avi:forge:installed:app`, `avi:forge:upgraded:app`), `consumer` (`rfi-analysis-queue`, `schema-migration-queue`), `scheduledTrigger` (`interval: day`)
+- **Rovo & MCP:** `rovo:agent`, `rovo:skill`, `rovo:mcp`, 10 `action` modules

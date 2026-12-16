@@ -35,6 +35,11 @@ describe('pdfExtractor', () => {
 
   test('returns empty result for non-PDF buffers', () => {
     const result = extractPdfText(Buffer.from('not a pdf'));
-    expect(result).toEqual({ text: '', hasText: false, isScannedLikely: false });
+    expect(result).toEqual({
+      text: '',
+      hasText: false,
+      isScannedLikely: false,
+      unsupportedReason: 'Not a valid PDF header.',
+    });
   });
 });

@@ -17,7 +17,6 @@ function decodePdfHex(hex) {
     return '';
   }
   const bytes = Buffer.from(clean, 'hex');
-  // UTF-16BE BOM check
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
     let out = '';
     for (let i = 2; i + 1 < bytes.length; i += 2) {
@@ -25,7 +24,7 @@ function decodePdfHex(hex) {
     }
     return out;
   }
-  return bytes.toString('latin1');
+  return bytes.toString('utf8');
 }
 
 function extractTextFromContentStream(streamText) {
@@ -33,7 +32,6 @@ function extractTextFromContentStream(streamText) {
   const btBlocks = streamText.match(/BT[\s\S]*?ET/g) ?? [streamText];
 
   for (const block of btBlocks) {
-    // Match (...) Tj or [...] TJ or <hex> Tj
     const opRegex = /\(((?:\\.|[^\\()])*)\)\s*(?:Tj|'|")|\[((?:\\.|[^\]])*)\]\s*TJ|<([0-9A-Fa-f\s]+)>\s*Tj/g;
     let match;
     while ((match = opRegex.exec(block)) !== null) {
@@ -59,25 +57,32 @@ function extractTextFromContentStream(streamText) {
     }
   }
 
+  // Keep ASCII printable plus valid metric/engineering Unicode symbols (″, °, ±, —, –)
   return chunks
     .join(' ')
-    .replace(/[^\x20-\x7E\n]/g, ' ')
+    .replace(/[^\x20-\x7E\n\u00B0\u00B1\u2013\u2014\u2033]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 export function extractPdfText(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 8) {
-    return { text: '', hasText: false, isScannedLikely: false };
+    return { text: '', hasText: false, isScannedLikely: false, unsupportedReason: null };
   }
 
   const header = buffer.subarray(0, 8).toString('latin1');
   if (!header.includes('%PDF-')) {
-    return { text: '', hasText: false, isScannedLikely: false };
+    return { text: '', hasText: false, isScannedLikely: false, unsupportedReason: 'Not a valid PDF header.' };
   }
 
   const rawLatin1 = buffer.toString('latin1');
+  if (/\/Encrypt\b/.test(rawLatin1)) {
+    return { text: '', hasText: false, isScannedLikely: false, unsupportedReason: 'Encrypted PDF cannot be parsed.' };
+  }
+
   const extractedParts = [];
+  let streamErrors = 0;
+  let hasImageStreams = false;
   const streamRegex = /<<([\s\S]*?)>>\s*stream\r?\n([\s\S]*?)\r?\n?endstream/g;
   let match;
 
@@ -91,10 +96,12 @@ export function extractPdfText(buffer) {
       try {
         decoded = inflateSync(streamBytes).toString('latin1');
       } catch {
-        // Ignore corrupt/unsupported stream and continue
+        streamErrors += 1;
         decoded = null;
       }
-    } else if (!/\/DCTDecode\b|\/JPXDecode\b|\/CCITTFaxDecode\b/.test(dict)) {
+    } else if (/\/DCTDecode\b|\/JPXDecode\b|\/CCITTFaxDecode\b/.test(dict)) {
+      hasImageStreams = true;
+    } else {
       decoded = bodyLatin1;
     }
 
@@ -107,9 +114,16 @@ export function extractPdfText(buffer) {
   }
 
   const text = extractedParts.join('\n').replace(/\s+/g, ' ').trim().slice(0, MAX_PDF_TEXT_CHARS);
+  const hasText = text.length > 0;
+  const isScannedLikely = !hasText && (hasImageStreams || streamErrors === 0);
+  const unsupportedReason = !hasText && streamErrors > 0 && !hasImageStreams
+    ? 'Unsupported PDF stream encoding (object stream or CID font).'
+    : null;
+
   return {
     text,
-    hasText: text.length > 0,
-    isScannedLikely: text.length === 0,
+    hasText,
+    isScannedLikely,
+    unsupportedReason,
   };
 }

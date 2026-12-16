@@ -356,11 +356,11 @@ resolver.define('getGlobalPageData', async (req) => {
     getAppSettings(),
     listAccessibleTargets().then((value) => ({ value, error: null }))
       .catch((error) => ({ value: { projects: [], spaces: [] }, error: error.message })),
-    listRfiRecords(25),
+    listRfiRecords(100),
     checkJiraAdmin(req?.context?.accountId),
   ]);
   const allCitations = storedRecords.length > 0
-    ? await listAllCitations(100, storedRecords.map((record) => record.issue_key))
+    ? await listAllCitations(500, storedRecords.map((record) => record.issue_key))
     : [];
   const targets = targetResult.value;
   const visibleSettings = settingsForAccessibleTargets(settings, targets, !targetResult.error);
@@ -560,7 +560,7 @@ resolver.define('createSpecGapTask', async (req) => {
 
 resolver.define('exportRfiAuditCsv', async () => {
   await ensureRfiSchema();
-  const records = await listRfiRecords(25);
+  const records = await listRfiRecords(100);
   const header = [
     'RFI Key',
     'Question',
@@ -586,8 +586,8 @@ resolver.define('exportRfiAuditCsv', async () => {
       getRfiProperty(record.issue_key).catch(() => null),
       listClockEvents(record.issue_key),
     ]);
-    const analysis = property?.analysis ?? record.analysis ?? {};
-    const events = property?.clockEvents ?? clockEvents ?? [];
+    const analysis = record.analysis ?? property?.analysis ?? {};
+    const events = clockEvents?.length ? clockEvents : (property?.clockEvents ?? []);
     const clockSummary = buildClockSummary(events);
     const closedEvent = events.find((e) => e.type === 'closed');
     const citations = (analysis.verifiedCitations ?? [])
@@ -603,7 +603,7 @@ resolver.define('exportRfiAuditCsv', async () => {
       analysis.verifiedCount ?? (analysis.verifiedCitations?.length ?? 0),
       analysis.flaggedCount ?? 0,
       analysis.assignedReviewer?.displayName ?? analysis.suggestedReviewer?.displayName ?? issue.fields?.assignee?.displayName ?? '',
-      analysis.approvedBy ?? '',
+      analysis.approvedByName ?? analysis.approvedBy ?? '',
       analysis.approvedAt ?? '',
       clockSummary?.deadlineDate ?? '',
       closedEvent?.at ?? analysis.approvedAt ?? '',

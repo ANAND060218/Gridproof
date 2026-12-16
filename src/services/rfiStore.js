@@ -145,13 +145,15 @@ export async function listClockEvents(issueKey) {
   }));
 }
 
-export async function listRfiRecords(limit = 25) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 25) {
-    throw new Error('RFI record limit must be an integer between 1 and 25.');
+export async function listRfiRecords(limit = 100, offset = 0) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    throw new Error('RFI record limit must be an integer between 1 and 200.');
   }
-  const result = await sql.prepare(
-    `SELECT issue_key, status, analysis_json, updated_at FROM rfi_records ORDER BY updated_at DESC LIMIT ${limit}`,
-  ).execute();
+  const safeOffset = Number.isInteger(offset) && offset >= 0 ? offset : 0;
+  const query = safeOffset > 0
+    ? `SELECT issue_key, status, analysis_json, updated_at FROM rfi_records ORDER BY updated_at DESC LIMIT ${limit} OFFSET ${safeOffset}`
+    : `SELECT issue_key, status, analysis_json, updated_at FROM rfi_records ORDER BY updated_at DESC LIMIT ${limit}`;
+  const result = await sql.prepare(query).execute();
   return result.rows.map((row) => ({
     ...row,
     analysis: JSON.parse(row.analysis_json),
@@ -183,9 +185,9 @@ export async function listCitations(issueKey) {
   }));
 }
 
-export async function listAllCitations(limit = 50, issueKeys = null) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-    throw new Error('Citations limit must be an integer between 1 and 100.');
+export async function listAllCitations(limit = 200, issueKeys = null) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    throw new Error('Citations limit must be an integer between 1 and 500.');
   }
   if (Array.isArray(issueKeys)) {
     const keys = [...new Set(issueKeys.map((key) => String(key || '').trim()).filter(Boolean))];

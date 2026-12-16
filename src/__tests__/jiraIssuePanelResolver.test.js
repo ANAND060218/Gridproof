@@ -376,4 +376,34 @@ describe('Jira issue panel resolver identity', () => {
     });
     expect(data.imageAttachments[1].note).toContain('Open "sheet-s204.pdf" in Jira Attachments');
   });
+
+  it('re-verifies edited reply on publish and blocks unverified measurement edits without overrideReason', async () => {
+    readJiraIssue.mockResolvedValue({
+      fields: {
+        assignee: { accountId: 'reviewer-1', displayName: 'Priya Structural' },
+        project: { key: 'CLSD', projectTypeKey: 'service_desk' },
+      },
+    });
+    getRfiRecord.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: {
+        draft: 'Use 225 mm slab thickness [SPEC-03-30-00].',
+        questionText: 'Slab thickness at Grid B4?',
+        verifiedCitations: [{
+          marker: 'SPEC-03-30-00',
+          sourceType: 'confluence',
+          pageId: 'page-1',
+          pageTitle: 'Spec Book',
+          versionNumber: 2,
+          sectionNumber: '03 30 00',
+          text: 'Typical Level 3 floor slabs are 225 mm thick.',
+        }],
+      },
+    });
+
+    await expect(handler.approveAndPublishRfi({
+      context: { accountId: 'reviewer-1', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Use 25 mm slab thickness [SPEC-03-30-00].' },
+    })).rejects.toThrow('Edited reply failed citation verification');
+  });
 });

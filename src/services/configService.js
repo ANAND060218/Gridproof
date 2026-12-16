@@ -20,10 +20,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   botIgnoreList: [],
   units: ['mm', 'cm', 'm', 'km', '"', '″', 'inch', 'inches', 'ft', 'feet', 'yd', 'psi', 'ksi', 'kpa', 'mpa', 'gpa', 'kn', 'kg', 'lb', 'lbs', '°c', '°f'],
   decimalSeparator: '.',
-  nonDrawingPrefixes: ['RFI', 'CO', 'ASI'],
+  nonDrawingPrefixes: ['RFI', 'CO', 'ASI', 'CLSD', 'ENGS', 'UL', 'ASTM', 'NFPA', 'ANSI', 'ISO', 'AISC', 'ACI'],
   approvedStatusNames: ['Approved', 'Done'],
   coordinatorGroup: '',
   reviewerGroup: '',
+  syncNativeJiraFields: false,
+  disciplineKeywords: null,
   urgencyToPriority: {
     high: 'High',
     medium: 'Medium',
@@ -90,6 +92,8 @@ export function normalizeConfig(raw = {}) {
       : [...DEFAULT_CONFIG.approvedStatusNames],
     coordinatorGroup: typeof source.coordinatorGroup === 'string' ? source.coordinatorGroup.trim() : '',
     reviewerGroup: typeof source.reviewerGroup === 'string' ? source.reviewerGroup.trim() : '',
+    syncNativeJiraFields: typeof source.syncNativeJiraFields === 'boolean' ? source.syncNativeJiraFields : DEFAULT_CONFIG.syncNativeJiraFields,
+    disciplineKeywords: source.disciplineKeywords && typeof source.disciplineKeywords === 'object' ? source.disciplineKeywords : null,
     urgencyToPriority: {
       ...DEFAULT_CONFIG.urgencyToPriority,
       ...(source.urgencyToPriority && typeof source.urgencyToPriority === 'object' ? source.urgencyToPriority : {}),

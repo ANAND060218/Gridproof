@@ -68,6 +68,7 @@ const App = () => {
   const [busy, setBusy] = useState(false);
   const [clarification, setClarification] = useState('');
   const [draftEdit, setDraftEdit] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
   const [dismissedPrecedents, setDismissedPrecedents] = useState([]);
 
   const refresh = async () => {
@@ -173,7 +174,10 @@ const App = () => {
     setError('');
     setNotice('');
     try {
-      const result = await invoke('approveAndPublishRfi', { officialReply: draftEdit });
+      const result = await invoke('approveAndPublishRfi', {
+        officialReply: draftEdit,
+        ...(overrideReason.trim() ? { overrideReason: overrideReason.trim() } : {}),
+      });
       await refresh();
       setNotice(
         `Official reply published to ${result.issueKey}. Contract clock closed and ruling saved as precedent.`,
@@ -624,7 +628,12 @@ const App = () => {
                     </Lozenge>
                   ) : null}
                 </Inline>
-                <Text>Auto-filled from verified citations. Edit if needed, then approve & publish.</Text>
+                <Text>Auto-filled from verified citations. Edit if needed (re-verified on publish), then approve & publish.</Text>
+                {data?.unrestrictedApprovalMode ? (
+                  <SectionMessage appearance="warning" title="Open Reviewer Mode">
+                    <Text>No coordinatorGroup or reviewerGroup is configured in Settings; any user with Jira Assign permission can self-assign and approve.</Text>
+                  </SectionMessage>
+                ) : null}
                 <TextArea
                   label={publishing ? 'Saved official reply (resume publishing)' : 'Verified draft (edit before publishing)'}
                   value={draftEdit}
@@ -632,6 +641,14 @@ const App = () => {
                   onChange={(event) => setDraftEdit(event.target.value)}
                   minimumRows={4}
                 />
+                {!publishing && typeof analysis?.draft === 'string' && draftEdit.trim() !== analysis.draft.trim() ? (
+                  <Textfield
+                    label="Override reason (required if edited numbers are not in a cited source)"
+                    value={overrideReason}
+                    onChange={(event) => setOverrideReason(event.target.value)}
+                    placeholder="Explain why an edited measurement differs from cited text..."
+                  />
+                ) : null}
                 <Button
                   appearance="primary"
                   isDisabled={busy || !draftEdit.trim() || data?.canApprove !== true}

@@ -52,4 +52,14 @@ describe('analyzeDiscrepancies', () => {
     expect(result.hasEquivalence).toBe(true);
     expect(result.summary).toContain('Equivalent values');
   });
+
+  it('does not compare unrelated attributes like 225 mm slab thickness vs 150 mm lap splice', () => {
+    const result = analyzeDiscrepancies([
+      { type: 'Drawing Note', title: 'S-204', text: 'Rebar lap splice length shall be 150 mm minimum.' },
+      { type: 'Specification Section', title: '03 30 00', versionNumber: 2, text: 'Concrete slab thickness is 225 mm.' },
+    ]);
+
+    expect(result.hasDiscrepancy).toBe(false);
+    expect(result.rows).toEqual([]);
+  });
 });

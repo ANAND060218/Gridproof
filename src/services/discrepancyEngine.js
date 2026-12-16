@@ -21,36 +21,70 @@ const PRESSURE_TO_MPA = Object.freeze({
 
 const VALUE_UNIT_PATTERN = /(?<![A-Za-z0-9.])(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:[.,]\d+)?)\s?(mm|cm|m|inches|inch|"|″|ft|feet|mpa|kpa|psi|ksi)(?![A-Za-z])/gi;
 
+const ATTRIBUTE_RULES = [
+  { key: 'slab_thickness', label: 'Slab Thickness', pattern: /\b(slab|thickness|thick|depth)\b/i },
+  { key: 'compressive_strength', label: 'Compressive Strength', pattern: /\b(strength|compressive|psi|mpa|fc'?)\b/i },
+  { key: 'embedment', label: 'Embedment / Anchor', pattern: /\b(embedment|anchor|bolt|dowel)\b/i },
+  { key: 'lap_splice', label: 'Lap / Splice', pattern: /\b(lap|splice|overlap)\b/i },
+  { key: 'concrete_cover', label: 'Concrete Cover', pattern: /\b(cover|reinforcement\s+cover)\b/i },
+  { key: 'clearance', label: 'Clearance / Opening', pattern: /\b(clearance|opening|headroom|spacing)\b/i },
+  { key: 'pipe_duct_size', label: 'Pipe / Duct / Sleeve Size', pattern: /\b(pipe|conduit|duct|sleeve|diameter)\b/i },
+];
+
+function detectAttribute(sentence, fullText = '') {
+  for (const rule of ATTRIBUTE_RULES) {
+    if (rule.pattern.test(sentence)) {
+      return { key: rule.key, label: rule.label };
+    }
+  }
+  for (const rule of ATTRIBUTE_RULES) {
+    if (rule.pattern.test(fullText)) {
+      return { key: rule.key, label: rule.label };
+    }
+  }
+  return { key: 'general', label: 'General Measurement' };
+}
+
 function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' } = {}) {
   const allowedSet = Array.isArray(allowedUnits) && allowedUnits.length > 0
     ? new Set(allowedUnits.map((u) => u.toLowerCase()))
     : null;
+  const fullText = String(text ?? '');
+  const clauses = fullText.split(/(?<=[.!?])\s+|\r?\n/).filter(Boolean);
   const results = [];
-  for (const match of String(text ?? '').matchAll(VALUE_UNIT_PATTERN)) {
-    const numeric = parseNumberToken(match[1], decimalSeparator);
-    const unit = match[2].toLowerCase();
-    if (!Number.isFinite(numeric)) {
-      continue;
-    }
-    if (allowedSet && !allowedSet.has(unit)) {
-      continue;
-    }
-    if (LENGTH_TO_MM[unit] !== undefined) {
-      const mm = Math.round(numeric * LENGTH_TO_MM[unit] * 100) / 100;
-      results.push({
-        dimension: 'length',
-        original: `${match[1]} ${match[2]}`,
-        normalized: mm,
-        converted: unit === 'mm' ? null : `${mm} mm`,
-      });
-    } else if (PRESSURE_TO_MPA[unit] !== undefined) {
-      const mpa = Math.round(numeric * PRESSURE_TO_MPA[unit] * 1000) / 1000;
-      results.push({
-        dimension: 'pressure',
-        original: `${match[1]} ${match[2]}`,
-        normalized: mpa,
-        converted: unit === 'mpa' ? null : `${mpa} MPa`,
-      });
+
+  for (const clause of (clauses.length > 0 ? clauses : [fullText])) {
+    const attribute = detectAttribute(clause, fullText);
+    for (const match of clause.matchAll(VALUE_UNIT_PATTERN)) {
+      const numeric = parseNumberToken(match[1], decimalSeparator);
+      const unit = match[2].toLowerCase();
+      if (!Number.isFinite(numeric)) {
+        continue;
+      }
+      if (allowedSet && !allowedSet.has(unit)) {
+        continue;
+      }
+      if (LENGTH_TO_MM[unit] !== undefined) {
+        const mm = Math.round(numeric * LENGTH_TO_MM[unit] * 100) / 100;
+        results.push({
+          dimension: 'length',
+          attributeKey: attribute.key,
+          attributeLabel: attribute.label,
+          original: `${match[1]} ${match[2]}`,
+          normalized: mm,
+          converted: unit === 'mm' ? null : `${mm} mm`,
+        });
+      } else if (PRESSURE_TO_MPA[unit] !== undefined) {
+        const mpa = Math.round(numeric * PRESSURE_TO_MPA[unit] * 1000) / 1000;
+        results.push({
+          dimension: 'pressure',
+          attributeKey: attribute.key,
+          attributeLabel: attribute.label,
+          original: `${match[1]} ${match[2]}`,
+          normalized: mpa,
+          converted: unit === 'mpa' ? null : `${mpa} MPa`,
+        });
+      }
     }
   }
   return results;
@@ -58,36 +92,58 @@ function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' }
 
 export function analyzeDiscrepancies(sources = [], { governingSource = null, allowedUnits = null, decimalSeparator = '.' } = {}) {
   if (!Array.isArray(sources) || sources.length < 2) {
-    return { hasDiscrepancy: false, rows: [], summary: null };
+    return { hasDiscrepancy: false, hasEquivalence: false, rows: [], equivalentRows: [], summary: null };
   }
 
-  const byDimension = { length: [], pressure: [] };
+  const groups = new Map();
+  const specificAttrsByDimension = { length: new Set(), pressure: new Set() };
+  const parsedBySource = [];
   for (const source of sources) {
     const measurements = parseMeasurements(source.text, { allowedUnits, decimalSeparator });
+    for (const m of measurements) {
+      if (m.attributeKey !== 'general') {
+        specificAttrsByDimension[m.dimension]?.add(m.attributeKey);
+      }
+    }
+    parsedBySource.push({ source, measurements });
+  }
+
+  for (const { source, measurements } of parsedBySource) {
     for (const measurement of measurements) {
-      byDimension[measurement.dimension].push({
+      let attrKey = measurement.attributeKey;
+      let attrLabel = measurement.attributeLabel;
+      if (attrKey === 'general' && specificAttrsByDimension[measurement.dimension]?.size === 1) {
+        attrKey = [...specificAttrsByDimension[measurement.dimension]][0];
+        attrLabel = ATTRIBUTE_RULES.find((r) => r.key === attrKey)?.label ?? attrLabel;
+      }
+      const groupKey = `${measurement.dimension}::${attrKey}`;
+      const list = groups.get(groupKey) ?? [];
+      list.push({
         source: source.type ?? 'Source',
         reference: source.title ?? source.issueKey ?? source.marker ?? 'Source',
+        attribute: attrLabel,
         value: measurement.original,
         convertedValue: measurement.converted,
         normalized: measurement.normalized,
         versionOrDate: source.versionNumber ? `v${source.versionNumber}` : (source.issueKey ?? '—'),
         governing: Boolean(governingSource && (source.title === governingSource || source.marker === governingSource)),
       });
+      groups.set(groupKey, list);
     }
   }
 
-  const candidateGroup = [byDimension.length, byDimension.pressure]
-    .find((group) => {
-      const distinctValues = new Set(group.map((item) => item.normalized));
-      return distinctValues.size >= 2;
-    });
+  const candidateGroup = [...groups.values()].find((group) => {
+    const distinctSources = new Set(group.map((item) => item.reference));
+    const distinctValues = new Set(group.map((item) => item.normalized));
+    return distinctSources.size >= 2 && distinctValues.size >= 2;
+  });
 
   if (!candidateGroup) {
-    const equivalentGroup = [byDimension.length, byDimension.pressure].find((group) => {
+    const equivalentGroup = [...groups.values()].find((group) => {
+      const distinctSources = new Set(group.map((item) => item.reference));
       const distinctNormalized = new Set(group.map((item) => item.normalized));
       const distinctLabels = new Set(group.map((item) => item.value.toLowerCase().replace(/\s+/g, ' ')));
-      return distinctNormalized.size === 1 && distinctLabels.size >= 2;
+      return distinctSources.size >= 2 && distinctNormalized.size === 1 && distinctLabels.size >= 2;
     });
     if (equivalentGroup) {
       const dedupedEq = [...new Map(
@@ -105,17 +161,19 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
   }
 
   const deduped = [...new Map(
-    candidateGroup.map((item) => [`${item.reference}:${item.normalized}`, item]),
+    candidateGroup.map((row) => [`${row.reference}::${row.value}`, row]),
   ).values()];
-
-  const winner = deduped.find((row) => row.governing);
-  const summary = winner
-    ? `${winner.reference} (${winner.value}) governs over conflicting values.`
-    : 'Conflicting values detected across sources; review governing authority.';
+  const gov = deduped.find((row) => row.governing);
+  const attributeLabel = deduped[0]?.attribute ?? 'Measurement';
+  const summary = gov
+    ? `${gov.reference} (${gov.value}) governs ${attributeLabel.toLowerCase()} over conflicting values.`
+    : `Conflicting ${attributeLabel.toLowerCase()} values found across sources.`;
 
   return {
     hasDiscrepancy: true,
+    hasEquivalence: false,
     rows: deduped,
+    equivalentRows: [],
     summary,
   };
 }

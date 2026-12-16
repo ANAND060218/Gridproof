@@ -66,12 +66,12 @@ async function queryTeamworkGraphOpenWork(accountId, userId) {
   try {
     const response = await api.asUser(userId).requestTeamworkGraph(query);
     if (!response.ok) {
-      console.log(`[Plumbline TWG] HTTP ${response.status} for ${accountId}; falling back to Jira history.`);
+      console.log(`[gridproof TWG] HTTP ${response.status} for ${accountId}; falling back to Jira history.`);
       return { ok: false, openWorkCount: null, reason: `HTTP ${response.status}` };
     }
     const result = await response.json();
     if (result.errors?.length || !Array.isArray(result.data?.atlassianUserAssignedJiraWorkItems?.edges)) {
-      console.log(`[Plumbline TWG] GraphQL error/empty for ${accountId}; falling back to Jira history.`);
+      console.log(`[gridproof TWG] GraphQL error/empty for ${accountId}; falling back to Jira history.`);
       return { ok: false, openWorkCount: null, reason: 'GraphQL error or invalid shape' };
     }
     const edges = result.data.atlassianUserAssignedJiraWorkItems.edges;
@@ -79,10 +79,10 @@ async function queryTeamworkGraphOpenWork(accountId, userId) {
       const statusName = node?.status?.name ?? '';
       return !/^(done|closed|resolved|approved)$/i.test(statusName);
     }).length;
-    console.log(`[Plumbline TWG] ok for ${accountId}: ${edges.length} items (${openWorkCount} open).`);
+    console.log(`[gridproof TWG] ok for ${accountId}: ${edges.length} items (${openWorkCount} open).`);
     return { ok: true, openWorkCount, totalEdges: edges.length };
   } catch (error) {
-    console.log(`[Plumbline TWG] exception for ${accountId}: ${error.message}`);
+    console.log(`[gridproof TWG] exception for ${accountId}: ${error.message}`);
     return { ok: false, openWorkCount: null, reason: error.message };
   }
 }

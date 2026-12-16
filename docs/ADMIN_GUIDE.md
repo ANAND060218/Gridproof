@@ -1,17 +1,19 @@
-# gridproof — Administrator Guide
+# gridproof Admin & Configuration Guide
 
 ## 1. Installation & Scopes
-1. Install gridproof on both **Jira** and **Confluence**.
-2. Approve the 9 requested scopes in Atlassian Administration.
+1. Install **gridproof** via the Forge sharing link (unified `app.compatibility`: Jira required, Confluence optional).
+2. Approve all **9** requested scopes in Atlassian Administration.
 
-## 2. Setup Wizard (`Apps > gridproof RFI Desk > Setup Wizard & Sample`)
-Only Jira administrators can save settings, index specs, or load/remove sample data.
-1. **Target Jira Project & RFI Issue Types**: Select the Jira project and comma-separated issue type names treated as RFIs (e.g., `rfi, request for information`).
-2. **Target Confluence Spec Space**: Select the Confluence space containing your project specification pages.
-3. **Reply Mode & SLA**: Choose `auto` (JSM public comment or Jira comment), `jsm_public`, or `jira_comment`, and set the default contract response window in business days.
-4. **Re-index Specs**: Click **Step 4: Re-index Specs** to chunk and index specification headings into Forge SQL.
-5. **Run Health Check**: Verify all 5 checks (**Jira Project Access**, **Confluence Spec Space**, **Indexed Spec Chunks**, **Teamwork Graph API**, **Reply Mode**) report `OK`.
+## 2. Setup Wizard (`Apps → gridproof RFI Desk → Target Project & Sample`)
+1. **Step 1 — Target Jira Project:** Select your RFI project.
+2. **Step 1b — RFI Issue Type Names:** Comma-separated issue types treated as RFIs (e.g., `rfi, request for information`).
+3. **Step 2 — Target Confluence Spec Space:** Select the Confluence space containing your specification pages.
+4. **Step 3 — Official Reply Mode:** `auto` (JSM public comment on Service Desk projects, standard Jira comment elsewhere), `jsm_public`, or `jira_comment`.
+5. **Step 3b — Response Window:** Business days for the contract SLA clock (default `5`).
+6. **Step 3c — Forge LLM Drafting:** Defaults to `Disabled` (zero-cost deterministic cited drafting + Rovo AI). Enable only if Forge LLM billing is active on your developer account (capped at 50/day in Forge SQL).
+7. **Step 3d — Native Jira Due Date & Priority Sync:** Opt-in toggle (defaults to `Disabled` so native Jira fields are never overwritten silently).
+8. Click **Save Configuration → Step 4: Re-index Specs → Run Health Check**.
 
-## 3. Rovo & External MCP Setup
-- Enable tools under **Atlassian Administration > Apps > Sites > your site > Connected apps > gridproof > Tools**.
-- MCP endpoint: `https://mcp.atlassian.com/forge/d2247687-40a4-4e48-aed6-b73d2453d374`.
+## 3. Enabling External MCP Tools
+1. Go to **Atlassian Administration → Apps → Sites → your site → Connected apps → gridproof → Tools** and enable the **10** `gridproof` tools (`rovo:mcp`).
+2. Connect Claude Desktop, Cursor, or VS Code Copilot using the MCP URL and OAuth instructions in [skill.md](../skill.md).

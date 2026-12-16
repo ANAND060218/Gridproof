@@ -6,12 +6,14 @@ import {
   claimRfiApproval,
   getAppSettings,
   getRfiRecord,
+  listCitations,
   listClockEvents,
   saveApprovedClarification,
   saveApprovedRuling,
   saveClockEvent,
   saveRfiAnalysis,
 } from '../services/rfiStore';
+import { verifyDraftCitations } from '../services/citationVerifier';
 import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
 import { readJiraIssue } from '../services/jiraIssue';
 import { isRfiIssue } from '../services/rfiAnalysisEngine';
@@ -84,6 +86,10 @@ async function findPublishComment(issueKey, publishId, kind, accountId) {
 }
 
 async function getStoredOrPropertyRecord(issueKey, userId) {
+  const [record, clockEvents] = await Promise.all([getRfiRecord(issueKey), listClockEvents(issueKey)]);
+  if (record?.analysis) {
+    return { record, clockEvents };
+  }
   const property = await getRfiProperty(issueKey, userId);
   if (property) {
     return {
@@ -96,7 +102,6 @@ async function getStoredOrPropertyRecord(issueKey, userId) {
       clockEvents: property.clockEvents ?? [],
     };
   }
-  const [record, clockEvents] = await Promise.all([getRfiRecord(issueKey), listClockEvents(issueKey)]);
   return { record, clockEvents };
 }
 
@@ -216,6 +221,7 @@ resolver.define('getRfiPanelData', async (req) => {
         }).catch(() => null)
       : Promise.resolve(null),
   ]);
+  const config = normalizeConfig(await getAppSettings());
   return {
     issueKey,
     record,
@@ -228,6 +234,7 @@ resolver.define('getRfiPanelData', async (req) => {
       : null,
     imageAttachments,
     relatedWork,
+    unrestrictedApprovalMode: !config.coordinatorGroup && !config.reviewerGroup,
     canApprove: Boolean(userId && assignedAccountId === userId),
     analysisState: record ? record.status : 'not_analyzed',
     note: record ? null : 'Not yet analyzed — run Analyze RFI.',
@@ -468,12 +475,54 @@ resolver.define('approveAndPublishRfi', async (req) => {
         : 'jira_public_comment';
 
   const trimmedReply = officialReply.trim();
+  const overrideReason = typeof req?.payload?.overrideReason === 'string' ? req.payload.overrideReason.trim() : '';
+  const storedCitations = typeof listCitations === 'function' ? await listCitations(issueKey) : [];
+  const rawSources = [
+    ...(record.analysis?.verifiedCitations ?? []),
+    ...(Array.isArray(storedCitations) ? storedCitations : []),
+  ];
+  const verificationSources = [...new Map(
+    rawSources
+      .filter((item) => item && typeof item.text === 'string' && item.text.length > 0)
+      .map((item) => [item.marker ?? item.id ?? `${item.pageId}:${item.sectionNumber}`, {
+        ...item,
+        marker: item.marker ?? item.id ?? `SPEC-${String(item.sectionNumber ?? '').replace(/\s+/g, '-')}`,
+      }]),
+  ).values()];
+
+  const editedFromDraft = typeof record.analysis?.draft === 'string' && trimmedReply !== record.analysis.draft.trim();
+  let editVerification = { verified: true, verifiedCount: 0, flaggedCount: 0, unverifiedSentences: [], verifiedCitations: [] };
+  if (verificationSources.length > 0 && record.status === 'awaiting_review') {
+    editVerification = verifyDraftCitations(trimmedReply, verificationSources, {
+      units: config.units,
+      decimalSeparator: config.decimalSeparator,
+    });
+    if (!editVerification.verified && overrideReason.length < 10) {
+      const reasons = editVerification.unverifiedSentences.map((u) => u.reason).join(' ');
+      throw new Error(`Edited reply failed citation verification: ${reasons} Fix the numbers/citations or supply an override reason (min 10 characters).`);
+    }
+  } else if (editedFromDraft && verificationSources.length === 0 && overrideReason.length < 10) {
+    const measRegex = /\b\d+(?:[.,]\d+)?\s?(?:mm|cm|m|inches?|ft|feet|psi|ksi|kpa|mpa|gpa|kn|kg|lbs?|°[cf])/gi;
+    const origNums = new Set((String(record.analysis?.draft ?? '').match(measRegex) ?? []).map((m) => m.toLowerCase()));
+    const newNums = (trimmedReply.match(measRegex) ?? []).map((m) => m.toLowerCase());
+    const introducedUnverifiedNum = newNums.some((n) => !origNums.has(n));
+    if (introducedUnverifiedNum) {
+      throw new Error('Edited reply introduces numeric claims without verified source citations. Supply an override reason (min 10 characters) or revert to the drafted answer.');
+    }
+  }
+
+  const approverName = issue?.fields?.assignee?.displayName
+    ?? record.analysis?.assignedReviewer?.displayName
+    ?? accountId;
   const publishId = record.analysis?.publishId ?? randomUUID();
   let publishAnalysis = {
     ...record.analysis,
     pendingOfficialReply: trimmedReply,
     publishId,
     replyMode,
+    editedFromDraft,
+    publishVerificationPassed: editVerification.verified,
+    overrideReason: !editVerification.verified ? overrideReason : null,
   };
   if (record.status === 'publishing' && record.analysis?.pendingOfficialReply !== trimmedReply) {
     throw new Error('A different official reply is already being published. Resume with the saved reply or contact an administrator.');
@@ -493,9 +542,14 @@ resolver.define('approveAndPublishRfi', async (req) => {
     await syncRfiProperty(issueKey, accountId);
   }
 
-  const citations = record.analysis?.verifiedCitations ?? [];
+  const citations = editVerification.verifiedCitations?.length
+    ? editVerification.verifiedCitations
+    : (record.analysis?.verifiedCitations ?? []);
   const auditLines = [
-    `gridproof Audit Record — Approved by ${accountId} (${replyMode})`,
+    `gridproof Audit Record — Approved by ${approverName} (${accountId}) (${replyMode})`,
+    editedFromDraft ? 'Draft edit status: Edited by assigned reviewer prior to publish.' : 'Draft edit status: Unmodified verified draft.',
+    !editVerification.verified && overrideReason ? `Citation verification override reason: ${overrideReason}` : null,
+    !config.reviewerGroup ? 'Governance notice: No reviewerGroup configured; assignment relied on Jira project permissions.' : null,
     record.analysis?.governingSource ? `Governing source: ${record.analysis.governingSource}` : null,
     record.analysis?.precedenceReason ? `Precedence: ${record.analysis.precedenceReason}` : null,
     citations.length
@@ -630,7 +684,7 @@ resolver.define('approveAndPublishRfi', async (req) => {
     issueKey,
     question: record.analysis?.questionText ?? issueKey,
     answer: trimmedReply,
-    approvedBy: accountId,
+    approvedBy: approverName,
   });
   if (typeof saveApprovedRuling === 'function') {
     await saveApprovedRuling({
@@ -641,7 +695,7 @@ resolver.define('approveAndPublishRfi', async (req) => {
       sourceVersion: record.analysis?.specVersion ?? null,
       question: record.analysis?.questionText ?? issueKey,
       answer: trimmedReply,
-      approvedBy: accountId,
+      approvedBy: approverName,
     });
   }
 
@@ -654,6 +708,7 @@ resolver.define('approveAndPublishRfi', async (req) => {
       pendingOfficialReply: null,
       officialReply: trimmedReply,
       approvedBy: accountId,
+      approvedByName: approverName,
       approvedAt,
       replyCommentId,
       auditCommentId,

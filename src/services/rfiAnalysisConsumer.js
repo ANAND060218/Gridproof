@@ -135,7 +135,7 @@ export async function handleRfiAnalysis(event, context) {
       ]);
       approvedPrecedents = [...rulings, ...clarificationsList];
     } catch (error) {
-      console.error(`[Plumbline analysis] Approved precedent lookup failed for ${issueKey}:`, error);
+      console.error(`[gridproof analysis] Approved precedent lookup failed for ${issueKey}:`, error);
       approvedPrecedents = [];
       incompleteNotices.push(`Approved precedent lookup failed; results may be incomplete (${error.message}).`);
     }
@@ -170,7 +170,7 @@ export async function handleRfiAnalysis(event, context) {
           incompleteNotices.push('Teamwork Graph workload was unavailable; reviewer routing used Jira fallback and may be incomplete.');
         }
       } catch (error) {
-        console.error(`[Plumbline analysis] Reviewer routing failed for ${issueKey}:`, error);
+        console.error(`[gridproof analysis] Reviewer routing failed for ${issueKey}:`, error);
         suggestedReviewer = null;
         incompleteNotices.push(`Reviewer routing failed; results may be incomplete (${error.message}).`);
       }
@@ -184,7 +184,7 @@ export async function handleRfiAnalysis(event, context) {
       ...incompleteNotices,
     ])];
     let nativeFieldSync = null;
-    if (typeof syncNativeJiraFields === 'function') {
+    if (typeof syncNativeJiraFields === 'function' && config.syncNativeJiraFields === true) {
       try {
         const events = await listClockEvents(issueKey);
         const start = events.find((event) => event.type === 'started');
@@ -221,7 +221,11 @@ export async function handleRfiAnalysis(event, context) {
       jobId,
     };
     await saveRfiAnalysis({ issueKey, status: evidence.status, analysis: mergedAnalysis });
-    await syncRfiProperty(issueKey, userId);
+    try {
+      await syncRfiProperty(issueKey, userId);
+    } catch (propError) {
+      console.warn(`[gridproof analysis] Property sync skipped for ${issueKey}: ${propError.message}`);
+    }
     return { issueKey, status: evidence.status, evidenceComplete: evidence.analysis.evidenceComplete };
   } catch (error) {
     await saveRfiAnalysis({
@@ -229,7 +233,11 @@ export async function handleRfiAnalysis(event, context) {
       status: 'analysis_failed',
       analysis: { ...(existing?.analysis ?? {}), jobId, error: error.message },
     });
-    await syncRfiProperty(issueKey, userId);
+    try {
+      await syncRfiProperty(issueKey, userId);
+    } catch (propError) {
+      console.warn(`[gridproof analysis] Failure property sync skipped for ${issueKey}: ${propError.message}`);
+    }
     throw error;
   }
 }

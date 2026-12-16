@@ -17,8 +17,8 @@ import { isRfiIssue } from './services/rfiAnalysisEngine';
 import { redactInaccessibleConfluenceData } from './services/confluenceAccess';
 import { getRelatedWorkForIssue } from './services/teamworkGraphContext';
 
-const MAX_RESULTS = 10;
-const MAX_SEARCH_CANDIDATES = 25;
+const MAX_RESULTS = 25;
+const MAX_SEARCH_CANDIDATES = 100;
 
 async function searchRfiIssueCandidates() {
   let rawSettings = {};
@@ -35,19 +35,35 @@ async function searchRfiIssueCandidates() {
     : '';
   const labels = ['rfi', 'plumbline-rfi', 'plumbline-sample', settings.rfiLabel].filter(Boolean);
   const labelList = [...new Set(labels)].map((l) => `"${l}"`).join(', ');
-  const jql = `${projectFilter}(summary ~ "RFI" OR labels in (${labelList})) ORDER BY updated DESC`;
-  const response = await api.asUser().requestJira(
-    route`/rest/api/3/search/jql?jql=${jql}&maxResults=${MAX_SEARCH_CANDIDATES}&fields=summary,project,status,assignee`,
-  );
-  if (!response.ok) {
-    const details = await response.text();
-    throw new Error(`Searching Jira RFI issues failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+  const issueTypesClause = settings.rfiIssueTypes?.length
+    ? `issuetype in (${settings.rfiIssueTypes.map((t) => `"${t}"`).join(', ')}) OR `
+    : '';
+  const jql = `${projectFilter}(${issueTypesClause}labels in (${labelList}) OR summary ~ "RFI") ORDER BY updated DESC`;
+
+  const collected = [];
+  let nextPageToken = null;
+  let truncated = false;
+  for (let page = 0; page < 2; page += 1) {
+    const tokenParam = nextPageToken ? `&nextPageToken=${encodeURIComponent(nextPageToken)}` : '';
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/search/jql?jql=${jql}&maxResults=50${tokenParam}&fields=summary,project,status,assignee`,
+    );
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(`Searching Jira RFI issues failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+    }
+    const result = await response.json();
+    if (!Array.isArray(result.issues)) {
+      throw new Error('Searching Jira RFI issues returned an unexpected response.');
+    }
+    collected.push(...result.issues);
+    nextPageToken = result.nextPageToken ?? null;
+    if (!nextPageToken || result.isLast === true || collected.length >= MAX_SEARCH_CANDIDATES) {
+      truncated = Boolean(nextPageToken && result.isLast !== true);
+      break;
+    }
   }
-  const result = await response.json();
-  if (!Array.isArray(result.issues)) {
-    throw new Error('Searching Jira RFI issues returned an unexpected response.');
-  }
-  return result.issues;
+  return { issues: collected.slice(0, MAX_SEARCH_CANDIDATES), truncated };
 }
 
 async function getVisibleIssue(issueKey) {
@@ -80,7 +96,7 @@ function formatRecord(record, issue) {
 }
 
 async function findVisibleRfiRecords() {
-  const storedRecords = await listRfiRecords(25);
+  const storedRecords = await listRfiRecords(100);
   const storedByKey = new Map(storedRecords.map((record) => [record.issue_key, record]));
   const issueByKey = new Map();
   const storedIssues = await Promise.all(storedRecords.map(async (record) => ({
@@ -92,13 +108,20 @@ async function findVisibleRfiRecords() {
       issueByKey.set(issueKey, issue);
     }
   }
-  for (const issue of await searchRfiIssueCandidates()) {
+  const searchResult = await searchRfiIssueCandidates();
+  const candidateIssues = Array.isArray(searchResult) ? searchResult : searchResult.issues;
+  const searchTruncated = Array.isArray(searchResult) ? false : Boolean(searchResult.truncated);
+  for (const issue of candidateIssues) {
     if (issue?.key && issue.fields) {
       issueByKey.set(issue.key, issue);
     }
   }
 
   const entries = await Promise.all([...issueByKey.entries()].map(async ([issueKey, issue]) => {
+    const sqlRecord = storedByKey.get(issueKey) ?? await getRfiRecord(issueKey);
+    if (sqlRecord) {
+      return { record: sqlRecord, issue, clockEvents: await listClockEvents(issueKey) };
+    }
     const property = await getRfiProperty(issueKey);
     const record = property
       ? {
@@ -107,7 +130,7 @@ async function findVisibleRfiRecords() {
           analysis: property.analysis,
           updated_at: property.updatedAt,
         }
-      : storedByKey.get(issueKey) ?? await getRfiRecord(issueKey);
+      : null;
     return record ? { record, issue, clockEvents: property?.clockEvents ?? await listClockEvents(issueKey) } : null;
   }));
   const visible = entries.filter(Boolean);
@@ -115,6 +138,7 @@ async function findVisibleRfiRecords() {
   return {
     entries: visible,
     inaccessibleCount: storedRecords.length - visibleStoredCount,
+    truncated: searchTruncated || storedRecords.length >= 100,
   };
 }
 
@@ -130,23 +154,31 @@ async function getVisibleRfiContext(issueKey) {
   }
 
   const property = await getRfiProperty(issueKey);
-  const rawStored = property
+  const hasFullProperty = Boolean(
+    property
+    && (typeof property.analysis?.draft === 'string'
+      || !['awaiting_review', 'publishing', 'replied'].includes(property.status)),
+  );
+  const rawStored = hasFullProperty
     ? null
     : await Promise.all([
         getRfiRecord(issueKey),
         listCitations(issueKey),
         listClockEvents(issueKey),
       ]);
-  const rawRecord = property
-    ? {
-        issue_key: issueKey,
-        status: property.status,
-        analysis: property.analysis,
-        updated_at: property.updatedAt,
-      }
-    : rawStored[0];
-  const rawCitations = property ? (property.citations ?? []) : rawStored[1];
-  const clockEvents = property ? (property.clockEvents ?? []) : rawStored[2];
+  const useSql = Boolean(rawStored?.[0]);
+  const rawRecord = useSql
+    ? rawStored[0]
+    : property
+      ? {
+          issue_key: issueKey,
+          status: property.status,
+          analysis: property.analysis,
+          updated_at: property.updatedAt,
+        }
+      : null;
+  const rawCitations = useSql ? rawStored[1] : (property?.citations ?? []);
+  const clockEvents = useSql ? rawStored[2] : (property?.clockEvents ?? []);
   const filtered = rawRecord?.analysis
     ? await redactInaccessibleConfluenceData({ analysis: rawRecord.analysis, citations: rawCitations })
     : { analysis: rawRecord?.analysis ?? null, citations: rawCitations };
@@ -256,8 +288,8 @@ export async function draftRfiAnswer(payload = {}) {
 export async function rfiLogStatus() {
   return withTelemetry('rfi-log-status', async () => {
     await ensureRfiSchema();
-    const { entries, inaccessibleCount } = await findVisibleRfiRecords();
-    const visible = entries.slice(0, MAX_RESULTS);
+    const { entries, inaccessibleCount, truncated } = await findVisibleRfiRecords();
+    const visible = entries;
     const statusCounts = {};
     let overdueCount = 0;
 
@@ -285,7 +317,10 @@ export async function rfiLogStatus() {
       statusCounts,
       overdueCount,
       inaccessibleCount,
-      note: `Counts cover up to ${MAX_RESULTS} visible RFI records discovered from Jira and stored analysis.`,
+      truncated: Boolean(truncated),
+      note: truncated
+        ? `Showing ${visible.length} RFI records; additional records were omitted due to the query cap (may be incomplete).`
+        : `Counts cover ${visible.length} visible RFI records discovered from Jira and stored analysis.`,
     };
   });
 }

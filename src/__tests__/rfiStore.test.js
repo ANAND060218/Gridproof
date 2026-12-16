@@ -26,7 +26,7 @@ describe('listRfiRecords', () => {
   });
 
   it('rejects limits outside the supported range', async () => {
-    await expect(listRfiRecords(26)).rejects.toThrow('between 1 and 25');
+    await expect(listRfiRecords(201)).rejects.toThrow('between 1 and 200');
     expect(sql.prepare).not.toHaveBeenCalled();
   });
 

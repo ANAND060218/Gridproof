@@ -88,7 +88,7 @@ export async function runDueSoonReminders({ now = new Date() } = {}) {
 
   const incomplete = records.length === 25;
   if (incomplete) {
-    console.warn('[Plumbline reminders] Checked the latest 25 records; additional due RFIs may not have been scanned.');
+    console.warn('[gridproof reminders] Checked the latest 25 records; additional due RFIs may not have been scanned.');
   }
   return {
     checked: records.length,

@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
 import { extractPdfText } from './pdfExtractor';
+import { extractDocxText } from './docxExtractor';
 
 export async function readJiraIssue(issueKey, fields, userId) {
   const response = await api.asUser(userId).requestJira(
@@ -55,37 +56,42 @@ const MAX_PDF_ATTACHMENTS = 3;
 
 export async function getIssuePdfAttachments(issue, userId) {
   const attachments = Array.isArray(issue?.fields?.attachment) ? issue.fields.attachment : [];
-  const pdfs = attachments.filter((item) => {
+  const docs = attachments.filter((item) => {
     const mime = String(item?.mimeType ?? '').toLowerCase();
     const name = String(item?.filename ?? '').toLowerCase();
-    return mime === 'application/pdf' || name.endsWith('.pdf');
+    return mime === 'application/pdf'
+      || name.endsWith('.pdf')
+      || mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      || name.endsWith('.docx');
   }).slice(0, MAX_PDF_ATTACHMENTS);
 
   const results = [];
-  for (const pdf of pdfs) {
-    if (!pdf?.id) {
+  for (const doc of docs) {
+    if (!doc?.id) {
       continue;
     }
-    if (Number(pdf.size ?? 0) > MAX_PDF_BYTES) {
+    const isDocx = String(doc.filename ?? '').toLowerCase().endsWith('.docx')
+      || String(doc.mimeType ?? '').toLowerCase().includes('wordprocessingml');
+    if (Number(doc.size ?? 0) > MAX_PDF_BYTES) {
       results.push({
-        id: pdf.id,
-        filename: pdf.filename ?? 'attachment.pdf',
+        id: doc.id,
+        filename: doc.filename ?? 'attachment',
         hasText: false,
         isScannedLikely: false,
-        skippedReason: 'Exceeds 2 MB PDF parse limit.',
+        skippedReason: 'Exceeds 2 MB attachment parse limit.',
         extractedText: '',
       });
       continue;
     }
     try {
       const response = await api.asUser(userId).requestJira(
-        route`/rest/api/3/attachment/content/${pdf.id}`,
+        route`/rest/api/3/attachment/content/${doc.id}`,
         { signal: AbortSignal.timeout(8000) },
       );
       if (!response.ok) {
         results.push({
-          id: pdf.id,
-          filename: pdf.filename ?? 'attachment.pdf',
+          id: doc.id,
+          filename: doc.filename ?? 'attachment',
           hasText: false,
           isScannedLikely: false,
           skippedReason: `HTTP ${response.status}`,
@@ -94,18 +100,19 @@ export async function getIssuePdfAttachments(issue, userId) {
         continue;
       }
       const buffer = Buffer.from(await response.arrayBuffer());
-      const parsed = extractPdfText(buffer);
+      const parsed = isDocx ? extractDocxText(buffer) : extractPdfText(buffer);
       results.push({
-        id: pdf.id,
-        filename: pdf.filename ?? 'attachment.pdf',
+        id: doc.id,
+        filename: doc.filename ?? 'attachment',
         hasText: parsed.hasText,
-        isScannedLikely: parsed.isScannedLikely,
+        isScannedLikely: Boolean(parsed.isScannedLikely),
+        skippedReason: parsed.unsupportedReason ?? parsed.error ?? null,
         extractedText: parsed.text,
       });
     } catch (error) {
       results.push({
-        id: pdf.id,
-        filename: pdf.filename ?? 'attachment.pdf',
+        id: doc.id,
+        filename: doc.filename ?? 'attachment',
         hasText: false,
         isScannedLikely: false,
         skippedReason: error.message,

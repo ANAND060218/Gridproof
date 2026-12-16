@@ -56,9 +56,9 @@ export async function enqueueMigration() {
 export async function runMigration() {
   try {
     const completed = await migrationRunner.run();
-    console.log('Plumbline SQL migrations applied:', completed);
+    console.log('gridproof SQL migrations applied:', completed);
   } catch (error) {
-    console.error('Plumbline SQL migration failed:', error);
+    console.error('gridproof SQL migration failed:', error);
     throw error;
   }
 }

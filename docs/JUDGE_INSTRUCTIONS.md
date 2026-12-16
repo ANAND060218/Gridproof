@@ -1,47 +1,33 @@
-# gridproof — Judge Setup & Verification Instructions
+# gridproof — Judge Testing Instructions
 
-## 1. Prerequisites
-- Use a Jira + Confluence + Rovo-enabled site (e.g., created with `forge site provision`, which includes Jira, JSM, Confluence, and Rovo).
+## 1. Provision or Open an Atlassian Site
+Use any Atlassian Cloud site with **Jira** (or Jira Service Management), **Confluence**, and **Rovo** enabled.
 
-## 2. Install & Approve Scopes
-1. Open the gridproof installation link for **Jira**, then install the same link for **Confluence**.
-2. An organization admin must approve the requested scopes:
-   - `read:graph:issue:jira` — Read Jira work item nodes in Teamwork Graph for reviewer workload scoring.
-   - `read:graph:user:atlassian` — Query Atlassian user context in Teamwork Graph.
-   - `read:jira-user` (`allowImpersonation: true`) — Search assignable human reviewers in Jira projects.
-   - `read:jira-work` (`allowImpersonation: true`) — Read Jira RFI issues, comments, projects, issue types, transitions, and `plumbline-analysis` entity properties.
-   - `write:jira-work` (`allowImpersonation: true`) — Write `plumbline-analysis` entity properties, assign reviewers, post official/audit comments, and transition sample issues.
-   - `read:page:confluence` (`allowImpersonation: true`) — Read Confluence specification pages and pin citations to exact page versions.
-   - `read:space:confluence` — List accessible Confluence spaces for target setup and spec indexing.
-   - `write:page:confluence` — Create/update sample Confluence specification pages during **Load Sample Project**.
-   - `delete:page:confluence` — Delete sample Confluence specification pages during **Remove Sample**.
+## 2. Install & Approve All 9 Scopes
+1. Install **gridproof** into Jira using the Developer Console sharing link (`app.compatibility` unifies Jira as required and Confluence as optional).
+2. Approve the 9 requested scopes:
+   - `read:graph:issue:jira` — Read assigned work items & linked-issue relationships via Teamwork Graph (`asUser`).
+   - `read:graph:user:atlassian` — Resolve reviewer account identities for Teamwork Graph queries.
+   - `read:jira-user` (`allowImpersonation: true`) — Resolve project team members and exclude bot/app accounts.
+   - `read:jira-work` (`allowImpersonation: true`) — Read Jira RFI issues, comments, attachments, projects, and compact `plumbline-analysis` metadata.
+   - `write:jira-work` (`allowImpersonation: true`) — Assign reviewers, post official/audit comments, transition sample issues, and write opt-in `duedate`/`Priority`.
+   - `read:page:confluence` (`allowImpersonation: true`) — Read specification pages and enforce per-user page access checks on read.
+   - `read:space:confluence` (`allowImpersonation: true`) — List Confluence specification spaces in Setup Wizard.
+   - `write:page:confluence` (`allowImpersonation: true`) — Used **only** by **Load Sample Project** to seed v2 sample spec pages.
+   - `delete:page:confluence` (`allowImpersonation: true`) — Used **only** by **Remove Sample** to delete seeded sample pages.
 
-## 3. Load Sample Project & Run the Hero Flow
-1. In Jira, open **Apps** > **gridproof** (**Global page**).
-2. Open the **Target Project & Sample** tab and click **Load Sample Project**.
-   - This creates a fictional v2 Confluence specification page, 15 answered historical RFIs across 3 disciplines, approved change order `CO-04`, an overdue `awaiting_review` sample RFI, and open test RFI `[RFI-7]`.
-3. Open `[RFI-7]` in Jira and expand **gridproof RFI Desk** in the issue panel.
-4. Enter a clarification (e.g., `Level 3 Server Room, Grid B4`) and click **Submit Clarification**.
-   - The contract clock resumes and background analysis retrieves Spec `03 30 00` + `CO-04`, checks precedence, verifies numeric citations, and displays the **Evidence Stack**, **Detected Value Discrepancy** table (`200 mm` vs `225 mm` vs `250 mm`), and **Suggested Reviewer**.
-5. Click **Assign Reviewer**, review/edit the draft, and click **Approve & Publish Official Reply**.
-   - Note: Server-side checks enforce that only the assigned reviewer can approve and publish.
-   - gridproof posts the public official reply, adds an internal audit comment with citations, closes the contract clock, and saves the ruling as precedent.
-6. Return to **Apps** > **gridproof** (**Global page**) to inspect the updated **RFI Log** and **Spec Hotspots**.
+## 3. Configure & Load Sample Data
+1. Open **Apps → gridproof RFI Desk → `Target Project & Sample`**.
+2. Explicitly choose your **Target Jira Project** (Step 1) and **Target Confluence Spec Space** (Step 2).
+3. Click **Load Sample Project** (creates v2 Confluence specs, approved change order `CO-04`, 15 answered historical RFIs, overdue sample RFI, and open `[RFI-7]`).
+4. Click **Run Health Check** to verify green `OK` status across Jira, Confluence, Indexed Spec Chunks, and Teamwork Graph.
 
-## 4. Optional: Rovo Chat & External MCP
-1. In **Rovo Chat**, select **RFI Desk** and ask: `"What is the status and governing source for <RFI-7 key>?"`
-2. For external MCP clients (Claude Desktop, Cursor, VS Code Copilot):
-   - Go to **Atlassian Administration** > **Apps** > **Sites** > your site > **Connected apps** > **gridproof** > **Tools** and enable the gridproof tools (`search-rfis`, `get-rfi-context`, `draft-rfi-answer`, `rfi-log-status`).
-   - Add `https://mcp.atlassian.com/forge/d2247687-40a4-4e48-aed6-b73d2453d374` to your MCP client and complete OAuth consent.
-
-## 5. Clean Up
-- In **Apps** > **gridproof** > **Target Project & Sample**, click **Remove Sample** to delete all Jira issues and Confluence pages created by the seeder.
-
-## 6. Second-Account Fresh-Site Verification Checklist (Owner)
-1. In Atlassian Developer Console > **Distribution** > **Sharing**, generate the public installation link (do not restrict to organization).
-2. Sign into a **second Atlassian account** (non-contributor) and provision a fresh site (`forge site provision`).
-3. Install gridproof on Jira and Confluence using the sharing link and approve all 9 scopes.
-4. Run **Load Sample Project** -> clarify `[RFI-7]` -> verify **Evidence Stack**, **Discrepancy Table**, **Suggested Reviewer**, **Assign Reviewer**, and **Approve & Publish Official Reply**.
-5. Test non-reviewer approval rejection (confirm error when another user clicks **Approve & Publish Official Reply**).
-6. Verify **RFI Log**, **Export Audit CSV**, **Spec Hotspots > Create Design Task**, **Rovo Chat**, and external **MCP** tool call.
-7. Click **Remove Sample** and confirm all seeded Jira issues and Confluence pages are deleted.
+## 4. Test the End-to-End Flow
+1. Open `[RFI-7] Drawing S-204 slab thickness discrepancy`:
+   - Submit clarification `Level 3 Server Room, Grid B4` → contract clock resumes and re-analyzes.
+   - Confirm **CO-04** governs (`250 mm`), **Discrepancy Table + `HorizontalBarChart`** compares only slab-thickness values (`200 / 225 / 250 mm`), and **Related Work** + **Suggested Reviewer** load.
+   - Test **Edit Verification Gate**: change `250 mm` to `25 mm` and click **Approve & Publish Official Reply** → blocked unless an `overrideReason` is supplied.
+   - Revert to `250 mm`, assign yourself as reviewer, and click **Approve & Publish Official Reply** → public reply + internal audit comment (with display names) posted.
+2. Open a Confluence spec page to verify the **gridproof Spec Citations** byline (`confluence:contentBylineItem`).
+3. Open **Ask Rovo → gridproof RFI Desk** and test all 10 tools (`get-rfi-context`, `get-rfi-evidence`, `get-related-work`, `rfi-stats`, `analyze-rfi`, etc.).
+4. Click **Remove Sample** in `Target Project & Sample` to delete all seeded records.
