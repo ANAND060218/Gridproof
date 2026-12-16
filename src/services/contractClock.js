@@ -23,12 +23,24 @@ function validateEvents(events) {
   }
 
   const allowedTypes = new Set(['started', 'paused_for_clarification', 'resumed', 'closed']);
-  const sorted = events.map((event) => {
+  const typePriority = { started: 0, paused_for_clarification: 1, resumed: 2, closed: 3 };
+  const sorted = events.map((event, idx) => {
     if (!allowedTypes.has(event?.type)) {
       throw new Error(`Unsupported clock event: ${event?.type ?? 'unknown'}.`);
     }
-    return { ...event, date: toUtcDate(event.at) };
-  }).sort((left, right) => left.date - right.date);
+    const rawTime = new Date(event.at).getTime();
+    return {
+      ...event,
+      date: toUtcDate(event.at),
+      exactMs: Number.isNaN(rawTime) ? 0 : rawTime,
+      idx,
+    };
+  }).sort((left, right) => (
+    (left.date - right.date)
+    || (left.exactMs - right.exactMs)
+    || ((typePriority[left.type] ?? 9) - (typePriority[right.type] ?? 9))
+    || (left.idx - right.idx)
+  ));
 
   if (sorted.length === 0 || sorted[0].type !== 'started') {
     throw new Error('A clock must begin with a started event.');

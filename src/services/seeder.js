@@ -603,11 +603,13 @@ export async function loadSampleProject({
     await saveClockEvent({
       issueKey: testRfi.key,
       type: 'started',
+      at: new Date(Date.now() - 5000),
       details: { responseDays, holidays },
     });
     await saveClockEvent({
       issueKey: testRfi.key,
       type: 'paused_for_clarification',
+      at: new Date(),
       details: { reason: 'Location omitted; clarification required before analysis.' },
     });
     await syncRfiProperty(testRfi.key);

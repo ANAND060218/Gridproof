@@ -109,14 +109,18 @@ function buildClockSummary(clockEvents) {
   if (!Number.isInteger(start?.details?.responseDays)) {
     return null;
   }
-  return summarizeContractClock({
-    events: clockEvents.map(({ type, at }) => ({
-      type,
-      at: `${at.replace(' ', 'T')}Z`,
-    })),
-    responseDays: start.details.responseDays,
-    holidays: start.details.holidays ?? [],
-  });
+  try {
+    return summarizeContractClock({
+      events: clockEvents.map(({ type, at }) => ({
+        type,
+        at: `${at.replace(' ', 'T')}Z`,
+      })),
+      responseDays: start.details.responseDays,
+      holidays: start.details.holidays ?? [],
+    });
+  } catch {
+    return null;
+  }
 }
 
 resolver.define('getSampleProjectStatus', async () => getSampleProjectStatus());
