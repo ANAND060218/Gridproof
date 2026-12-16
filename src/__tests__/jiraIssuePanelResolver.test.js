@@ -91,11 +91,6 @@ describe('Jira issue panel resolver identity', () => {
       },
     });
 
-    expect(readJiraIssue).toHaveBeenCalledWith(
-      'CLSD-17',
-      ['summary', 'description', 'issuetype', 'project', 'labels'],
-      'account-123',
-    );
     expect(enqueueIssueAnalysis).toHaveBeenCalledWith(
       'CLSD-17',
       { force: true, userId: 'account-123' },
@@ -157,7 +152,7 @@ describe('Jira issue panel resolver identity', () => {
 
     expect(readJiraIssue).toHaveBeenCalledWith(
       'CLSD-17',
-      ['assignee', 'attachment'],
+      ['assignee', 'attachment', 'summary', 'issuetype', 'project', 'labels'],
       'reviewer-1',
     );
     expect(data.drawingPreview).toEqual({ filename: 'gridproof-s204-slab-section.svg' });

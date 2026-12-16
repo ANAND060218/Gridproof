@@ -190,7 +190,7 @@ resolver.define('getRfiPanelData', async (req) => {
     ? await redactInaccessibleConfluenceData({ analysis: rawRecord.analysis, citations: [] })
     : { analysis: rawRecord?.analysis ?? null };
   const record = rawRecord ? { ...rawRecord, analysis: filtered.analysis } : null;
-  const issue = userId ? await readJiraIssue(issueKey, ['assignee', 'attachment'], userId) : null;
+  const issue = userId ? await readJiraIssue(issueKey, ['assignee', 'attachment', 'summary', 'issuetype', 'project', 'labels'], userId) : null;
   const drawingAttachment = issue?.fields?.attachment?.find(
     (attachment) => attachment.filename === SAMPLE_DRAWING_FILENAME,
   );
@@ -225,6 +225,7 @@ resolver.define('getRfiPanelData', async (req) => {
       : Promise.resolve(null),
   ]);
   const config = normalizeConfig(await getAppSettings());
+  const matchesRfiRules = issue ? isRfiIssue(issue, config) : true;
   return {
     issueKey,
     record,
@@ -237,6 +238,7 @@ resolver.define('getRfiPanelData', async (req) => {
       : null,
     imageAttachments,
     relatedWork,
+    matchesRfiRules,
     unrestrictedApprovalMode: !config.coordinatorGroup && !config.reviewerGroup,
     canApprove: Boolean(userId && assignedAccountId === userId),
     analysisState: record ? record.status : 'not_analyzed',
@@ -251,9 +253,24 @@ resolver.define('enqueueRfiAnalysis', async (req) => {
     throw new Error('A signed-in Jira user is required to analyze this RFI.');
   }
   const config = normalizeConfig(await getAppSettings());
-  const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels'], userId);
-  if (!isRfiIssue(issue, config)) {
-    throw new Error('This issue does not match the RFI issue type, label, or summary rules.');
+  const tagAsRfi = req?.payload?.tagAsRfi === true;
+  if (tagAsRfi) {
+    const issue = await readJiraIssue(issueKey, ['summary', 'issuetype', 'project', 'labels'], userId);
+    if (!isRfiIssue(issue, config)) {
+      const labelToAdd = config.rfiLabel || 'plumbline-rfi';
+      const labelResponse = await api.asUser(userId).requestJira(
+        route`/rest/api/3/issue/${issueKey}`,
+        {
+          method: 'PUT',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ update: { labels: [{ add: labelToAdd }] } }),
+        },
+      );
+      if (!labelResponse.ok) {
+        const details = await labelResponse.text();
+        throw new Error(`Tagging ${issueKey} as RFI failed with HTTP ${labelResponse.status}${details ? `: ${details}` : '.'}`);
+      }
+    }
   }
   return enqueueIssueAnalysis(issueKey, { force: true, userId });
 });

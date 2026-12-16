@@ -82,7 +82,7 @@ export async function handleRfiAnalysis(event, context) {
   const jobId = event.jobId ?? null;
   try {
     const issue = await readJiraIssue(issueKey, ['summary', 'description', 'issuetype', 'project', 'labels', 'created', 'attachment'], userId);
-    if (!isRfiIssue(issue, config)) {
+    if (!force && !isRfiIssue(issue, config)) {
       return { issueKey, status: 'ignored' };
     }
 

@@ -96,12 +96,12 @@ const App = () => {
     return () => clearInterval(timer);
   }, [data?.record?.status]);
 
-  const queueAnalysis = async () => {
+  const queueAnalysis = async (tagAsRfi = false) => {
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      const result = await invoke('enqueueRfiAnalysis');
+      const result = await invoke('enqueueRfiAnalysis', { tagAsRfi });
       await refresh();
       setNotice(
         result.queued
@@ -707,10 +707,28 @@ const App = () => {
         <Text>{data.note ?? 'Not yet analyzed — run Analyze RFI.'}</Text>
       ) : null}
 
+      {data && data.matchesRfiRules === false && !isReplied && !publishing ? (
+        <SectionMessage appearance="warning" title="Not tagged as an RFI">
+          <Stack space="space.050">
+            <Text>This issue does not match your RFI issue type, label, or summary rules — results may be limited.</Text>
+            {!record ? (
+              <ButtonGroup>
+                <Button appearance="primary" isDisabled={busy} onClick={() => queueAnalysis(true)}>
+                  {busy ? 'Working...' : 'Tag as RFI & Analyze'}
+                </Button>
+                <Button isDisabled={busy} onClick={() => queueAnalysis(false)}>
+                  Analyze Anyway
+                </Button>
+              </ButtonGroup>
+            ) : null}
+          </Stack>
+        </SectionMessage>
+      ) : null}
+
       <ButtonGroup>
-        {!isReplied && !publishing ? (
-          <Button appearance={record ? 'default' : 'primary'} isDisabled={busy || !data} onClick={queueAnalysis}>
-            {busy ? 'Working...' : 'Analyze RFI'}
+        {!isReplied && !publishing && (record || data?.matchesRfiRules !== false) ? (
+          <Button appearance={record ? 'default' : 'primary'} isDisabled={busy || !data} onClick={() => queueAnalysis(false)}>
+            {busy ? 'Working...' : data?.matchesRfiRules === false ? 'Analyze Anyway' : 'Analyze RFI'}
           </Button>
         ) : null}
         <Button
