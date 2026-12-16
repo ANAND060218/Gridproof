@@ -527,7 +527,7 @@ const App = () => {
             </SectionMessage>
           ) : null}
 
-          {data?.relatedWork && (data.relatedWork.relatedIssues?.length || data.relatedWork.relatedPages?.length || data.relatedWork.contributors?.length) ? (
+          {data?.relatedWork && (data.relatedWork.relatedIssues?.length || data.relatedWork.relatedPages?.length || data.relatedWork.contributors?.length || data.relatedWork.twgActiveWork?.length) ? (
             <SectionMessage appearance="information" title="Related Work (Teamwork Graph Provenance)">
               <Stack space="space.050">
                 <Text>{data.relatedWork.note}</Text>
@@ -544,6 +544,11 @@ const App = () => {
                 {(data.relatedWork.contributors ?? []).map((person) => (
                   <Text key={`${person.accountId}-${person.role}`}>
                     {person.role}: {person.displayName}
+                  </Text>
+                ))}
+                {(data.relatedWork.twgActiveWork ?? []).map((item) => (
+                  <Text key={`twg-${item.key}`}>
+                    Teamwork Graph active item: <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
                   </Text>
                 ))}
               </Stack>
