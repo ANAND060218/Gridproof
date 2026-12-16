@@ -12,6 +12,7 @@ import {
   saveClockEvent,
   saveRfiAnalysis,
   saveAppSettings,
+  saveVerifiedCitation,
 } from './rfiStore';
 import { syncRfiProperty } from './rfiProperty';
 import { isEligibleHumanUser } from './reviewerRouter';
@@ -564,6 +565,19 @@ export async function loadSampleProject({
       at: tenDaysAgo,
       details: { responseDays, holidays },
     });
+    if (typeof saveVerifiedCitation === 'function') {
+      await saveVerifiedCitation({
+        issueKey: overdueRfi.key,
+        citation: {
+          pageId: specPage.id,
+          pageTitle: specPage.title,
+          versionNumber: specPage.version?.number ?? 2,
+          sectionNumber: '07 84 00',
+          text: 'Seal penetrations through fire-resistance-rated assemblies with a tested system suitable for the penetrating service and assembly.',
+        },
+        verified: true,
+      });
+    }
     await syncRfiProperty(overdueRfi.key);
 
     const testRfi = await createTrackedResource({
@@ -590,6 +604,11 @@ export async function loadSampleProject({
       issueKey: testRfi.key,
       type: 'started',
       details: { responseDays, holidays },
+    });
+    await saveClockEvent({
+      issueKey: testRfi.key,
+      type: 'paused_for_clarification',
+      details: { reason: 'Location omitted; clarification required before analysis.' },
     });
     await syncRfiProperty(testRfi.key);
 

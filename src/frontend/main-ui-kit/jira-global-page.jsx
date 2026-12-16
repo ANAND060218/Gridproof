@@ -122,9 +122,9 @@ const App = () => {
     try {
       const payload = actionName === 'loadSampleProject'
         ? {
-            targetProjectKey: targetProjectKey || null,
-            targetSpaceId: targetSpaceId || null,
-          }
+          targetProjectKey: targetProjectKey || null,
+          targetSpaceId: targetSpaceId || null,
+        }
         : undefined;
       const actionResult = await invoke(actionName, payload);
       if (actionResult.testRfiKey) {
@@ -466,22 +466,22 @@ const App = () => {
                   defaultPage={1}
                 />
                 <Stack space="space.050">
-              <Label labelFor="sync-native-fields">Step 3d: Native Jira Due Date & Priority Sync (opt-in)</Label>
-              <Select
-                id="sync-native-fields"
-                label="Step 3d: Native Jira Due Date & Priority Sync (opt-in)"
-                value={{
-                  label: syncNativeJiraFields ? 'Enabled (sync SLA deadline to Due date & urgency to Priority)' : 'Disabled (keep Jira native Due date & Priority untouched)',
-                  value: syncNativeJiraFields ? 'enabled' : 'disabled',
-                }}
-                options={[
-                  { label: 'Disabled (keep Jira native Due date & Priority untouched)', value: 'disabled' },
-                  { label: 'Enabled (sync SLA deadline to Due date & urgency to Priority)', value: 'enabled' },
-                ]}
-                onChange={(option) => setSyncNativeJiraFields(option?.value === 'enabled')}
-              />
-            </Stack>
-            <ButtonGroup>
+                  <Label labelFor="sync-native-fields">Step 3d: Native Jira Due Date & Priority Sync (opt-in)</Label>
+                  <Select
+                    id="sync-native-fields"
+                    label="Step 3d: Native Jira Due Date & Priority Sync (opt-in)"
+                    value={{
+                      label: syncNativeJiraFields ? 'Enabled (sync SLA deadline to Due date & urgency to Priority)' : 'Disabled (keep Jira native Due date & Priority untouched)',
+                      value: syncNativeJiraFields ? 'enabled' : 'disabled',
+                    }}
+                    options={[
+                      { label: 'Disabled (keep Jira native Due date & Priority untouched)', value: 'disabled' },
+                      { label: 'Enabled (sync SLA deadline to Due date & urgency to Priority)', value: 'enabled' },
+                    ]}
+                    onChange={(option) => setSyncNativeJiraFields(option?.value === 'enabled')}
+                  />
+                </Stack>
+                <ButtonGroup>
                   <Button isDisabled={busy} onClick={handleExportCsv}>
                     Export Audit CSV
                   </Button>
@@ -499,7 +499,7 @@ const App = () => {
                       label="Audit CSV (copyable)"
                       value={auditCsv}
                       minimumRows={6}
-                      onChange={() => {}}
+                      onChange={() => { }}
                     />
                   </Stack>
                 ) : null}
@@ -522,10 +522,16 @@ const App = () => {
               <Stack space="space.150">
                 <BarChart
                   title="RFIs by Specification Section"
-                  data={(data.specHotspots ?? []).map((spot) => ({
-                    section: spot.sectionNumber,
-                    count: spot.count,
-                  }))}
+                  data={Object.values(
+                    (data.specHotspots ?? []).reduce((acc, spot) => {
+                      const sec = spot.sectionNumber;
+                      if (!acc[sec]) {
+                        acc[sec] = { section: sec, count: 0 };
+                      }
+                      acc[sec].count += Number(spot.count ?? 0);
+                      return acc;
+                    }, {}),
+                  )}
                   xAccessor="section"
                   yAccessor="count"
                   height={280}
@@ -673,9 +679,9 @@ const App = () => {
             <Text>
               {data.sampleStatus?.loaded
                 ? `Sample loaded: ${data.sampleStatus.resourceCount} recorded Jira/Confluence resources.`
-                  + (data.sampleStatus.orphanedRfiRecordCount > 0
-                    ? ` ${data.sampleStatus.orphanedRfiRecordCount} untracked sample analysis record(s) will also be cleared by Remove Sample.`
-                    : '')
+                + (data.sampleStatus.orphanedRfiRecordCount > 0
+                  ? ` ${data.sampleStatus.orphanedRfiRecordCount} untracked sample analysis record(s) will also be cleared by Remove Sample.`
+                  : '')
                 : 'No sample project is currently loaded.'}
             </Text>
             {data.isAdmin !== false ? (

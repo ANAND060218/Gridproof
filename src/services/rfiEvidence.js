@@ -254,6 +254,7 @@ function getGrid(text) {
 }
 
 const LOCATION_KEYWORDS = '(?:grid|zone|area|room|bay|column|level)';
+const LOCATION_STOPWORDS = new Set(['at', 'in', 'on', 'of', 'the', 'a', 'an', 'to', 'for', 'and', 'or', 'only', 'was', 'is', 'are', 'with']);
 
 function extractStructuredLocations(text) {
   const byKind = {
@@ -272,7 +273,12 @@ function extractStructuredLocations(text) {
   for (const match of String(text ?? '').matchAll(pattern)) {
     const kind = match[1].toLowerCase();
     const val = match[2].toLowerCase().replace(/[\s-]/g, '');
-    if (byKind[kind] && val && !new RegExp(`^${LOCATION_KEYWORDS}$`, 'i').test(val)) {
+    if (
+      byKind[kind]
+      && val
+      && !LOCATION_STOPWORDS.has(val)
+      && !new RegExp(`^${LOCATION_KEYWORDS}$`, 'i').test(val)
+    ) {
       byKind[kind].add(val);
     }
   }

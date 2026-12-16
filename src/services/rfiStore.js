@@ -31,7 +31,8 @@ export async function claimRfiApproval({ issueKey, analysis }) {
   const result = await sql.prepare(
     'UPDATE rfi_records SET status = ?, analysis_json = ?, updated_at = ? WHERE issue_key = ? AND status = ?',
   ).bindParams('publishing', JSON.stringify(analysis), timestamp(), issueKey, 'awaiting_review').execute();
-  return result.affectedRows === 1;
+  const affected = result?.rows?.affectedRows ?? result?.affectedRows ?? 0;
+  return affected === 1;
 }
 
 export async function saveVerifiedCitation({ issueKey, citation, verified }) {

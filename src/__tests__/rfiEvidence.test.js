@@ -342,4 +342,22 @@ describe('retrieveRfiEvidence', () => {
     });
     expect(matched.analysis.governingSource).toContain('CO-04');
   });
+
+  it('matches seeded CO-04 for seeded TEST_RFI after submitting "Level 3 Server Room, Grid B4"', async () => {
+    requestJira.mockResolvedValue(response({
+      fields: {
+        summary: 'CO-04 Approved change: Level 3 Server Room Grid B4 slab thickness',
+        description: 'APPROVED CHANGE ORDER CO-04. For the Level 3 Server Room at Grid B4 only, supersede the typical 225 mm slab thickness in Specification Section 03 30 00 with a 250 mm slab. This change does not apply outside the stated zone.',
+        status: { name: 'Done', statusCategory: { key: 'done' } },
+      },
+    }));
+
+    const result = await retrieveRfiEvidence({
+      questionText: '[RFI-7] Drawing S-204 slab thickness discrepancy\nDrawing S-204 shows a 200 mm concrete slab on Level 3, but Spec 03 30 00 says 225 mm. Which governs for pour next week?\n\nLocation (grid/zone) was intentionally omitted; request this clarification before recommending a governing detail.\nLevel 3 Server Room, Grid B4',
+      projectKey: 'CLSD',
+      existingAnalysis: { specPageId: 'page-1', changeOrderKey: 'CLSD-126' },
+    });
+    expect(result.analysis.governingSource).toContain('CO-04');
+    expect(result.analysis.draft).toContain('250 mm');
+  });
 });

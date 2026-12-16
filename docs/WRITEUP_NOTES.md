@@ -14,7 +14,7 @@
 5. **Pure-Node Vector PDF & DOCX Spec Extraction:** Parses vector PDFs (`pdfExtractor.js`) and `.docx` Word files (`docxExtractor.js`) directly inside Node 24 without external egress or native dependencies.
 
 ## Measured Test & Benchmark Data
-- **Automated Test Suite:** `npm test` → **28 suites, 114 tests passed**.
+- **Automated Test Suite:** `npm test` → **28 suites, 115 tests passed**.
 - **Independent Benchmark (`docs/BENCHMARK.md`):** **27 / 27 (100.0%)** accuracy; Citation Verifier confusion matrix (12 positive/negative cases): **TP=5, TN=7, FP=0, FN=0 (100.0% precision, 100.0% recall)**.
 - **Latency (`rovoRfi.test.js`):** Tool handlers run in `< 5 ms` under mocked Forge APIs.
 - **What Did Not Ship / Honest Limits:** No `rovo:agentConnector` (kept 100% `Runs on Atlassian` without an external server); raster/scanned PDFs and binary CAD/DWG files are not OCR'd; `llmEnabled` defaults to `false` (opt-in in Setup Wizard).

@@ -133,7 +133,13 @@ export async function handleRfiAnalysis(event, context) {
         typeof listApprovedRulings === 'function' ? listApprovedRulings(25) : [],
         typeof listApprovedClarifications === 'function' ? listApprovedClarifications(25) : [],
       ]);
-      approvedPrecedents = [...rulings, ...clarificationsList];
+      const precedentByIssue = new Map();
+      for (const item of [...rulings, ...clarificationsList]) {
+        if (item?.issueKey && !precedentByIssue.has(item.issueKey)) {
+          precedentByIssue.set(item.issueKey, item);
+        }
+      }
+      approvedPrecedents = [...precedentByIssue.values()];
     } catch (error) {
       console.error(`[gridproof analysis] Approved precedent lookup failed for ${issueKey}:`, error);
       approvedPrecedents = [];
