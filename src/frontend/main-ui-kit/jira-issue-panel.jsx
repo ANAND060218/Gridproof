@@ -4,6 +4,7 @@ import ForgeReconciler, {
   Button,
   ButtonGroup,
   DynamicTable,
+  Frame,
   Heading,
   HorizontalBarChart,
   Image,
@@ -694,11 +695,12 @@ const App = () => {
 
           {isReplied && analysis?.officialReply ? (
             <SectionMessage appearance="success" title="Published Official Reply">
-              <Stack space="space.050">
+              <Stack space="space.100">
                 <Text>{analysis.officialReply}</Text>
                 {analysis.approvedAt ? (
                   <Text>Approved and published at {analysis.approvedAt}</Text>
                 ) : null}
+                <Frame resource="rfi-report-frame" />
               </Stack>
             </SectionMessage>
           ) : null}

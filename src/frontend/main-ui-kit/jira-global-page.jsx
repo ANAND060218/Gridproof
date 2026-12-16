@@ -6,6 +6,7 @@ import ForgeReconciler, {
   BarChart,
   DynamicTable,
   EmptyState,
+  Frame,
   Heading,
   Inline,
   Label,
@@ -465,19 +466,22 @@ const App = () => {
                   rowsPerPage={15}
                   defaultPage={1}
                 />
-                <ButtonGroup>
-                  <Button isDisabled={busy} onClick={handleExportCsv}>
-                    Export Audit CSV
-                  </Button>
-                  {auditCsv ? (
-                    <Button appearance="subtle" onClick={() => setAuditCsv('')}>
-                      Hide CSV
+                <Stack space="space.100">
+                  <Frame resource="csv-download-frame" />
+                  <ButtonGroup>
+                    <Button appearance="subtle" isDisabled={busy} onClick={handleExportCsv}>
+                      Preview CSV Text
                     </Button>
-                  ) : null}
-                </ButtonGroup>
+                    {auditCsv ? (
+                      <Button appearance="subtle" onClick={() => setAuditCsv('')}>
+                        Hide CSV
+                      </Button>
+                    ) : null}
+                  </ButtonGroup>
+                </Stack>
                 {auditCsv ? (
                   <Stack space="space.050">
-                    <Label labelFor="audit-csv-output">Audit CSV (copyable — Forge UI Kit does not support direct file downloads)</Label>
+                    <Label labelFor="audit-csv-output">Audit CSV Preview</Label>
                     <TextArea
                       id="audit-csv-output"
                       label="Audit CSV (copyable)"
