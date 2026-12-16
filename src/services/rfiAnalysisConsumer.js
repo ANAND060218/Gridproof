@@ -28,7 +28,7 @@ const COMPLETED_STATUSES = new Set([
   'replied',
   'ignored',
 ]);
-const FINAL_STATUSES = new Set(['awaiting_review', 'publishing', 'approved', 'replied']);
+const FINAL_STATUSES = new Set(['publishing', 'approved', 'replied']);
 
 const EMPTY_EVIDENCE = {
   draft: null,

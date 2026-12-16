@@ -117,7 +117,7 @@ export async function getRelatedWorkForIssue({
       } else {
         const result = await response.json();
         const edges = result?.data?.atlassianUserAssignedJiraWorkItems?.edges;
-        if (result?.errors?.length || !Array.isArray(edges)) {
+        if (!Array.isArray(edges)) {
           twgError = result?.errors?.[0]?.message ?? 'Teamwork Graph returned no work items.';
         } else {
           graphOk = true;
@@ -131,6 +131,9 @@ export async function getRelatedWorkForIssue({
                 source: 'Teamwork Graph',
               });
             }
+          }
+          if (result?.errors?.length) {
+            twgError = result.errors[0]?.message ?? null;
           }
         }
       }

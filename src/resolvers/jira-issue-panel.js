@@ -271,8 +271,8 @@ resolver.define('submitRfiClarification', async (req) => {
 
   await ensureRfiSchema();
   const record = await getRfiRecord(issueKey);
-  if (record?.status !== 'awaiting_clarification') {
-    throw new Error('This RFI is not waiting for clarification.');
+  if (!['awaiting_clarification', 'awaiting_review'].includes(record?.status)) {
+    throw new Error('This RFI cannot accept clarifications in its current status.');
   }
 
   const clarification = {

@@ -13,7 +13,7 @@ const COMPLETED_STATUSES = new Set([
   'replied',
   'ignored',
 ]);
-const FINAL_STATUSES = new Set(['awaiting_review', 'publishing', 'approved', 'replied']);
+const FINAL_STATUSES = new Set(['publishing', 'approved', 'replied']);
 
 export async function enqueueIssueAnalysis(issueKey, { force = false, userId } = {}) {
   if (typeof issueKey !== 'string' || !issueKey.trim()) {

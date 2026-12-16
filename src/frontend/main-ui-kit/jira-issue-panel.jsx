@@ -337,6 +337,30 @@ const App = () => {
             </SectionMessage>
           ) : null}
 
+          {awaitingReview ? (
+            <SectionMessage appearance="information" title="Clarification Details">
+              <Stack space="space.100">
+                {analysis?.clarifications?.length ? (
+                  <Text>
+                    Submitted: {analysis.clarifications.map((c) => c.text).join(' | ')}
+                  </Text>
+                ) : null}
+                <Textfield
+                  label="Add or correct location / drawing clarification (e.g. Level 3 Server Room, Grid B4)"
+                  value={clarification}
+                  onChange={(event) => setClarification(event.target.value)}
+                />
+                <Button
+                  appearance="subtle"
+                  isDisabled={busy || !clarification.trim()}
+                  onClick={submitClarification}
+                >
+                  {busy ? 'Re-analyzing...' : 'Update Clarification & Re-analyze'}
+                </Button>
+              </Stack>
+            </SectionMessage>
+          ) : null}
+
           {analysis?.note ? (
             <SectionMessage appearance="information">
               <Text>{analysis.note}</Text>

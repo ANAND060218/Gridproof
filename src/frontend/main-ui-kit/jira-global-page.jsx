@@ -465,22 +465,6 @@ const App = () => {
                   rowsPerPage={15}
                   defaultPage={1}
                 />
-                <Stack space="space.050">
-                  <Label labelFor="sync-native-fields">Step 3d: Native Jira Due Date & Priority Sync (opt-in)</Label>
-                  <Select
-                    id="sync-native-fields"
-                    label="Step 3d: Native Jira Due Date & Priority Sync (opt-in)"
-                    value={{
-                      label: syncNativeJiraFields ? 'Enabled (sync SLA deadline to Due date & urgency to Priority)' : 'Disabled (keep Jira native Due date & Priority untouched)',
-                      value: syncNativeJiraFields ? 'enabled' : 'disabled',
-                    }}
-                    options={[
-                      { label: 'Disabled (keep Jira native Due date & Priority untouched)', value: 'disabled' },
-                      { label: 'Enabled (sync SLA deadline to Due date & urgency to Priority)', value: 'enabled' },
-                    ]}
-                    onChange={(option) => setSyncNativeJiraFields(option?.value === 'enabled')}
-                  />
-                </Stack>
                 <ButtonGroup>
                   <Button isDisabled={busy} onClick={handleExportCsv}>
                     Export Audit CSV
