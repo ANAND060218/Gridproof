@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Button,
   Heading,
+  Image,
   Inline,
   Link,
   Lozenge,
@@ -11,6 +12,7 @@ import ForgeReconciler, {
   Text,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import gridproofLogo from './gridproof-logo.png';
 
 function ConfluenceBylineApp() {
   const [data, setData] = useState(null);
@@ -59,7 +61,10 @@ function ConfluenceBylineApp() {
 
   return (
     <Stack space="space.150">
-      <Heading size="small">gridproof — Specification Citations</Heading>
+      <Inline space="space.100" alignBlock="center">
+        <Image src={gridproofLogo} alt="gridproof logo" width="24px" height="24px" />
+        <Heading size="small">gridproof — Specification Citations</Heading>
+      </Inline>
       {notice ? (
         <SectionMessage appearance="success">
           <Text>{notice}</Text>

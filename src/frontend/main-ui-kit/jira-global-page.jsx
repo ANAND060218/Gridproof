@@ -7,6 +7,7 @@ import ForgeReconciler, {
   DynamicTable,
   EmptyState,
   Heading,
+  Image,
   Inline,
   Label,
   Link,
@@ -24,6 +25,7 @@ import ForgeReconciler, {
   xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import gridproofLogo from './gridproof-logo.png';
 
 const globalHeaderStyle = xcss({
   backgroundColor: 'color.background.accent.blue.subtlest',
@@ -354,10 +356,13 @@ const App = () => {
     <Stack space="space.250">
       <Box xcss={globalHeaderStyle}>
         <Inline spread="space.between" alignBlock="center">
-          <Stack space="space.050">
-            <Heading size="large">gridproof RFI Desk</Heading>
-            <Text>Verified construction RFI citations, contract clocks, and engineer sign-off.</Text>
-          </Stack>
+          <Inline space="space.150" alignBlock="center">
+            <Image src={gridproofLogo} alt="gridproof logo" width="40px" height="40px" />
+            <Stack space="space.050">
+              <Heading size="large">gridproof RFI Desk</Heading>
+              <Text>Verified construction RFI citations, contract clocks, and engineer sign-off.</Text>
+            </Stack>
+          </Inline>
           <Button appearance="primary" isDisabled={busy} onClick={() => refresh().catch((e) => setError(e.message))}>
             Refresh Log
           </Button>

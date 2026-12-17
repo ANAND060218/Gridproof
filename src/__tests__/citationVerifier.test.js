@@ -120,5 +120,17 @@ describe('verifyDraftCitations', () => {
 
     expect(findSupersededValueConflicts('Use a 225 mm slab [SPEC-03-30-00].', discrepancy)).toHaveLength(1);
     expect(findSupersededValueConflicts('Supersede 225 mm with a 250 mm slab [CLSD-16].', discrepancy)).toEqual([]);
+
+    // Also blocks 225 mm when CO-04 row itself mentions both 225 mm and 250 mm (real discrepancyEngine shape with `governing`)
+    const coDiscrepancy = {
+      detected: true,
+      hasDiscrepancy: true,
+      rows: [
+        { reference: 'CO-04', value: '225 mm, 250 mm', governing: true },
+        { reference: '03 30 00', value: '225 mm', governing: false },
+      ],
+    };
+    expect(findSupersededValueConflicts('Use a 225 mm slab [SRFI-1].', coDiscrepancy)).toHaveLength(1);
+    expect(findSupersededValueConflicts('Supersede 225 mm with 250 mm [SRFI-1].', coDiscrepancy)).toEqual([]);
   });
 });

@@ -27,6 +27,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import sampleDrawing from './s204-slab-schematic.svg';
+import gridproofLogo from './gridproof-logo.png';
 
 const headerBoxStyle = xcss({
   backgroundColor: 'color.background.accent.blue.subtlest',
@@ -269,7 +270,10 @@ const App = () => {
     <Stack space="space.200">
       <Box xcss={headerBoxStyle}>
         <Inline space="space.100" alignBlock="center" spread="space-between">
-          <Heading size="medium">gridproof — RFI Sign-Off Desk</Heading>
+          <Inline space="space.100" alignBlock="center">
+            <Image src={gridproofLogo} alt="gridproof logo" width="28px" height="28px" />
+            <Heading size="medium">gridproof — RFI Sign-Off Desk</Heading>
+          </Inline>
           {status ? (
             <Lozenge appearance={STATUS_APPEARANCE[status] ?? 'default'}>
               {STATUS_LABEL[status] ?? status}

@@ -150,12 +150,17 @@ export function findSupersededValueConflicts(replyText, discrepancy, options = {
   if (replyFacts.length === 0) {
     return [];
   }
-  const govRows = discrepancy.rows.filter((r) => r?.isGoverning);
-  const govFacts = govRows.flatMap((r) => extractMeasurementFacts(r.value ?? '', options));
-  if (govFacts.length === 0) {
+  const govRows = discrepancy.rows.filter((r) => r?.isGoverning ?? r?.governing);
+  const allGovFacts = govRows.flatMap((r) => extractMeasurementFacts(r.value ?? '', options));
+  if (allGovFacts.length === 0) {
     return [];
   }
-  const overriddenRows = discrepancy.rows.filter((r) => !r?.isGoverning);
+  const overriddenRows = discrepancy.rows.filter((r) => !(r?.isGoverning ?? r?.governing));
+  const allOverFacts = overriddenRows.flatMap((r) => extractMeasurementFacts(r.value ?? '', options));
+  const uniqueGovFacts = allGovFacts.filter(
+    (g) => !allOverFacts.some((ov) => ov.unit === g.unit && ov.value === g.value),
+  );
+  const govFacts = uniqueGovFacts.length > 0 ? uniqueGovFacts : allGovFacts;
   const conflicts = [];
   for (const row of overriddenRows) {
     const overFacts = extractMeasurementFacts(row.value ?? '', options);
@@ -171,7 +176,7 @@ export function findSupersededValueConflicts(replyText, discrepancy, options = {
         conflicts.push({
           overridden: ov.raw,
           governing: matchingGov.raw,
-          source: row.source ?? '',
+          source: row.source ?? row.reference ?? '',
         });
       }
     }
