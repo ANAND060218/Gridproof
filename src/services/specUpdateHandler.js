@@ -12,6 +12,7 @@ import {
 } from './rfiStore';
 import { chunkSpecPage } from './specChunker';
 import { normalizeConfig } from './configService';
+import { syncRfiProperty } from './rfiProperty';
 
 function toInternalAlertAdf(text) {
   return {
@@ -31,7 +32,7 @@ export async function handleConfluencePageUpdated(event, context) {
   const [configRaw, citations, rulings, existingChunks] = await Promise.all([
     getAppSettings(),
     listAllCitations(200),
-    listApprovedRulings(100),
+    listApprovedRulings(50),
     listSpecChunks(200),
   ]);
   const config = normalizeConfig(configRaw);
@@ -46,7 +47,11 @@ export async function handleConfluencePageUpdated(event, context) {
     return { handled: false, reason: 'not-a-tracked-spec-page', pageId };
   }
 
-  const userId = event?.atlassianId ?? event?.user?.accountId ?? context?.principal?.accountId ?? null;
+  const userId = event?.atlassianId
+    ?? event?.user?.accountId
+    ?? event?.content?.version?.by?.accountId
+    ?? context?.principal?.accountId
+    ?? null;
   let newVersion = event?.content?.version?.number ?? null;
   let pageTitle = event?.content?.title ?? `Page ${pageId}`;
   let reindexedChunks = 0;
@@ -119,6 +124,9 @@ export async function handleConfluencePageUpdated(event, context) {
           ],
         },
       });
+      if (userId) {
+        await syncRfiProperty(issueKey, userId).catch(() => {});
+      }
     }
 
     if (userId) {
@@ -130,7 +138,7 @@ export async function handleConfluencePageUpdated(event, context) {
             headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
             body: JSON.stringify({
               body: toInternalAlertAdf(message),
-              properties: [{ key: 'jsd.public', value: { internal: true } }],
+              properties: [{ key: 'sd.public.comment', value: { internal: true } }],
             }),
           },
         );

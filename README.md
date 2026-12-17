@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml/badge.svg)](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml)
 ![Runs on Atlassian](https://img.shields.io/badge/Forge-Runs%20on%20Atlassian-0052CC)
-![Tests](https://img.shields.io/badge/Jest-28%20suites%20%7C%20115%20tests-2ea44f)
+![Tests](https://img.shields.io/badge/Jest-31%20suites%20%7C%20125%20tests-2ea44f)
 
 **Every sentence of a construction RFI draft is verified against a pinned Confluence specification version or approved change order, the contract clock keeps business-day time, and a named engineer signs off before any official reply is published.**
 
@@ -52,7 +52,7 @@ flowchart LR
 ---
 
 ## Judge Quickstart (5 Steps)
-1. **Install** `gridproof` via the Forge sharing link onto a Jira + Confluence (or JSM) site and approve all **9** scopes.
+1. **Install** `gridproof` via the Forge sharing link onto a Jira + Confluence (or JSM) site and approve all **10** scopes.
 2. Open **Apps → gridproof RFI Desk → `Target Project & Sample`**.
 3. Explicitly select your **Target Jira Project** (Step 1) and **Target Confluence Spec Space** (Step 2), then click **Load Sample Project** (or **Save Configuration → Step 4: Re-index Specs** for your own project).
 4. Open the seeded **RFI-7** issue:

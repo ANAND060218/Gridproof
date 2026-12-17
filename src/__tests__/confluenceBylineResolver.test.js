@@ -51,9 +51,11 @@ describe('confluence-byline resolver', () => {
         ok: true,
         json: async () => ({ version: { number: 2 } }),
       }),
-      requestJira: jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ issues: [{ key: 'CLSD-10' }] }),
+      requestJira: jest.fn().mockImplementation(async (url) => {
+        if (String(url).includes('CLSD-10')) {
+          return { ok: true, status: 200 };
+        }
+        return { ok: false, status: 403 };
       }),
     });
 
@@ -72,9 +74,11 @@ describe('confluence-byline resolver', () => {
       { pageId: 'p-1', issueKey: 'SECRET-99' },
     ]);
     api.asUser.mockReturnValue({
-      requestJira: jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ issues: [{ key: 'CLSD-10' }] }),
+      requestJira: jest.fn().mockImplementation(async (url) => {
+        if (String(url).includes('CLSD-10')) {
+          return { ok: true, status: 200 };
+        }
+        return { ok: false, status: 403 };
       }),
     });
     enqueueIssueAnalysis.mockResolvedValue({ queued: true, issueKey: 'CLSD-10' });

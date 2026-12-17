@@ -3,15 +3,16 @@
 ## 1. Provision or Open an Atlassian Site
 Use any Atlassian Cloud site with **Jira** (or Jira Service Management), **Confluence**, and **Rovo** enabled.
 
-## 2. Install & Approve All 9 Scopes
+## 2. Install & Approve All 10 Scopes
 1. Install **gridproof** into Jira using the Developer Console sharing link (`app.compatibility` unifies Jira as required and Confluence as optional).
-2. Approve the 9 requested scopes:
+2. Approve the 10 requested scopes:
    - `read:graph:issue:jira` — Read assigned work items & linked-issue relationships via Teamwork Graph (`asUser`).
    - `read:graph:user:atlassian` — Resolve reviewer account identities for Teamwork Graph queries.
    - `read:jira-user` (`allowImpersonation: true`) — Resolve project team members and exclude bot/app accounts.
    - `read:jira-work` (`allowImpersonation: true`) — Read Jira RFI issues, comments, attachments, projects, and compact `plumbline-analysis` metadata.
    - `write:jira-work` (`allowImpersonation: true`) — Assign reviewers, post official/audit comments, transition sample issues, and write opt-in `duedate`/`Priority`.
    - `read:page:confluence` (`allowImpersonation: true`) — Read specification pages and enforce per-user page access checks on read.
+   - `read:confluence-content.summary` — Required by `avi:confluence:updated:page` trigger to detect when tracked specification pages are updated.
    - `read:space:confluence` (`allowImpersonation: true`) — List Confluence specification spaces in Setup Wizard.
    - `write:page:confluence` (`allowImpersonation: true`) — Used **only** by **Load Sample Project** to seed v2 sample spec pages.
    - `delete:page:confluence` (`allowImpersonation: true`) — Used **only** by **Remove Sample** to delete seeded sample pages.

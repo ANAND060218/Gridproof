@@ -14,25 +14,43 @@ async function filterVisibleJiraKeys(keys, userId) {
     return { visibleKeys: [], restrictedCount: uniqueKeys.length, incomplete: true };
   }
 
-  try {
-    const jql = `key in (${uniqueKeys.map((k) => `"${k}"`).join(', ')})`;
-    const response = await api.asUser(userId).requestJira(
-      route`/rest/api/3/search/jql?jql=${jql}&maxResults=${uniqueKeys.length}&fields=project`,
+  const visibleKeys = [];
+  let restrictedCount = 0;
+  let incomplete = false;
+
+  for (let i = 0; i < uniqueKeys.length; i += 5) {
+    const batch = uniqueKeys.slice(i, i + 5);
+    const results = await Promise.all(
+      batch.map(async (key) => {
+        try {
+          const response = await api.asUser(userId).requestJira(
+            route`/rest/api/3/issue/${key}?fields=project`,
+          );
+          if (response.ok) {
+            return { key, status: 'visible' };
+          }
+          if (response.status === 403 || response.status === 404) {
+            return { key, status: 'restricted' };
+          }
+          return { key, status: 'error' };
+        } catch {
+          return { key, status: 'error' };
+        }
+      }),
     );
-    if (!response.ok) {
-      return { visibleKeys: [], restrictedCount: uniqueKeys.length, incomplete: true };
+    for (const item of results) {
+      if (item.status === 'visible') {
+        visibleKeys.push(item.key);
+      } else {
+        restrictedCount += 1;
+        if (item.status === 'error') {
+          incomplete = true;
+        }
+      }
     }
-    const result = await response.json();
-    const visibleSet = new Set((result?.issues ?? []).map((issue) => issue.key).filter(Boolean));
-    const visibleKeys = uniqueKeys.filter((key) => visibleSet.has(key));
-    return {
-      visibleKeys,
-      restrictedCount: uniqueKeys.length - visibleKeys.length,
-      incomplete: false,
-    };
-  } catch {
-    return { visibleKeys: [], restrictedCount: uniqueKeys.length, incomplete: true };
   }
+
+  return { visibleKeys, restrictedCount, incomplete };
 }
 
 resolver.define('getConfluenceSpecBylineData', async (req) => {

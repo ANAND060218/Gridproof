@@ -19,6 +19,10 @@ jest.mock('../services/rfiStore', () => ({
   saveSpecChunks: jest.fn(),
 }));
 
+jest.mock('../services/rfiProperty', () => ({
+  syncRfiProperty: jest.fn().mockResolvedValue({}),
+}));
+
 import api from '@forge/api';
 import {
   deleteSpecChunks,
@@ -78,6 +82,7 @@ describe('specUpdateHandler', () => {
       content: { id: 'page-1', title: 'Spec Book', version: { number: 2 } },
     }, {});
 
+    expect(listApprovedRulings).toHaveBeenCalledWith(50);
     expect(deleteSpecChunks).toHaveBeenCalledWith('page-1');
     expect(saveSpecChunks).toHaveBeenCalled();
     expect(saveRfiAnalysis).toHaveBeenCalledWith(expect.objectContaining({
@@ -88,7 +93,10 @@ describe('specUpdateHandler', () => {
     }));
     expect(requestJira).toHaveBeenCalledWith(
       '/rest/api/3/issue/CLSD-17/comment',
-      expect.objectContaining({ method: 'POST' }),
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('sd.public.comment'),
+      }),
     );
     expect(res).toMatchObject({
       handled: true,
