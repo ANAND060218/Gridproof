@@ -6140,6 +6140,8 @@ Please see https://iframe-resizer.com/upgrade for more details.
 
   // src/frontend/rfi-report-frame/src.js
   var import_bridge = __toESM(require_out3());
+
+  // src/frontend/rfi-report-frame/rfiReportBuilder.js
   function sanitizeAscii(text) {
     return String(text ?? "").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/[^\x20-\x7E\n]/g, " ");
   }
@@ -6197,7 +6199,7 @@ ${rgbFill(color[0], color[1], color[2])}${x} ${y} Td
 ET
 `;
   }
-  function buildStyledPdf(data) {
+  function buildStyledPdfString(data) {
     const issueKey = data?.issueKey ?? "RFI";
     const record = data?.record ?? {};
     const analysis = record?.analysis ?? {};
@@ -6273,10 +6275,14 @@ ET
       color: badgeFg
     }));
     y = 696;
+    const costImpact = Boolean(analysis.impactFlags?.costImpact ?? analysis.costImpact);
+    const scheduleImpact = Boolean(analysis.impactFlags?.scheduleImpact ?? analysis.scheduleImpact);
     const impacts = [
-      analysis.costImpact ? "Cost Impact" : null,
-      analysis.scheduleImpact ? "Schedule Impact" : null
+      costImpact ? "Cost Impact" : null,
+      scheduleImpact ? "Schedule Impact" : null
     ].filter(Boolean);
+    const clockState = clockSummary?.status ?? clockSummary?.state ?? null;
+    const clockDeadline = clockSummary?.deadlineDate ?? clockSummary?.dueDate ?? null;
     const cardHeight = 62;
     ops.push(rectFill(margin, y - cardHeight + 12, contentWidth, cardHeight, 250, 251, 252));
     ops.push(rectStroke(margin, y - cardHeight + 12, contentWidth, cardHeight, 223, 225, 230));
@@ -6284,7 +6290,7 @@ ET
     ops.push(drawText(margin + 260, y - 4, `Urgency: ${analysis.urgency ?? "normal"}`, { font: "F2", size: 9.5, color: [23, 43, 77] }));
     ops.push(drawText(margin + 10, y - 21, `Impacts: ${impacts.length ? impacts.join(", ") : "None flagged"}`, { font: "F1", size: 9.5, color: [68, 84, 111] }));
     if (clockSummary) {
-      ops.push(drawText(margin + 10, y - 38, `Contract Clock: ${clockSummary.state ?? "-"}   |   Deadline: ${clockSummary.dueDate ?? "-"}   |   Elapsed: ${clockSummary.elapsedBusinessDays ?? 0} of ${clockSummary.responseDays ?? "-"} business days`, {
+      ops.push(drawText(margin + 10, y - 38, `Contract Clock: ${clockState ?? "-"}   |   Deadline: ${clockDeadline ?? "-"}   |   Elapsed: ${clockSummary.elapsedBusinessDays ?? 0} of ${clockSummary.responseDays ?? "-"} business days`, {
         font: "F1",
         size: 9.5,
         color: [68, 84, 111]
@@ -6324,7 +6330,13 @@ ET
       addParagraphs(`Override Reason: ${analysis.overrideReason}`, { size: 9, color: [151, 79, 12] });
     }
     addSectionHeader("GOVERNING AUTHORITY & PRECEDENCE");
-    if (analysis.governingSource) {
+    if (typeof analysis.governingSource === "string" && analysis.governingSource.trim()) {
+      addParagraphs(`Governing Source: ${analysis.governingSource}`, {
+        font: "F2",
+        size: 9.5,
+        color: [7, 71, 166]
+      });
+    } else if (analysis.governingSource && typeof analysis.governingSource === "object") {
       addParagraphs(`Governing Source: ${analysis.governingSource.type ?? ""} - ${analysis.governingSource.title ?? analysis.governingSource.reference ?? ""}`, {
         font: "F2",
         size: 9.5,
@@ -6342,24 +6354,28 @@ ET
       addParagraphs("No verified citations recorded.", { color: [94, 108, 132] });
     } else {
       for (const c of citations) {
-        const header = `[${c.sourceRef ?? c.reference ?? "SOURCE"}] ${c.title ?? ""} (${c.version ? `v${c.version}` : c.sourceType ?? ""})`;
+        const refLabel = c.marker ?? c.sourceRef ?? c.reference ?? "SOURCE";
+        const versionLabel = c.versionNumber ? `v${c.versionNumber}` : c.version ? `v${c.version}` : c.sourceType ?? "";
+        const header = `[${refLabel}] ${c.title ?? ""}${versionLabel ? ` (${versionLabel})` : ""}`;
         addParagraphs(header, { font: "F2", size: 9, color: [7, 71, 166] });
-        addParagraphs(c.quote ?? c.excerpt ?? "", { size: 9, color: [23, 43, 77], indent: 14, maxChars: 80 });
+        const bodyText = c.text ?? c.quote ?? c.excerpt ?? "";
+        if (bodyText) {
+          addParagraphs(bodyText, { size: 9, color: [23, 43, 77], indent: 14, maxChars: 80 });
+        }
       }
     }
-    const discrepancies = analysis.discrepancies ?? [];
-    if (discrepancies.length > 0) {
+    const discrepancy = analysis.discrepancy ?? null;
+    if (discrepancy?.detected && Array.isArray(discrepancy.rows) && discrepancy.rows.length > 0) {
       addSectionHeader("DETECTED VALUE DISCREPANCIES");
-      for (const group of discrepancies) {
-        if (group.summary) {
-          addParagraphs(group.summary, { font: "F2", size: 9 });
-        }
-        for (const row of group.rows ?? []) {
-          addParagraphs(`- ${row.source ?? ""}: ${row.value ?? ""} (${row.isGoverning ? "Governing" : "Overridden/Conflicting"})`, {
-            size: 9,
-            indent: 12
-          });
-        }
+      if (discrepancy.summary) {
+        addParagraphs(discrepancy.summary, { font: "F2", size: 9 });
+      }
+      for (const row of discrepancy.rows) {
+        const ver = row.ref ? ` (${row.ref})` : "";
+        addParagraphs(`- ${row.source ?? ""}${ver}: ${row.value ?? ""} [${row.isGoverning ? "Governing" : "Overridden/Conflicting"}]`, {
+          size: 9,
+          indent: 12
+        });
       }
     }
     if (analysis.clarifications?.length) {
@@ -6430,8 +6446,10 @@ startxref
 ${xrefOffset}
 %%EOF
 `;
-    return new Blob([pdf], { type: "application/pdf" });
+    return pdf;
   }
+
+  // src/frontend/rfi-report-frame/src.js
   var button = document.getElementById("download-pdf-btn");
   var status = document.getElementById("status");
   button.addEventListener("click", async () => {
@@ -6439,7 +6457,8 @@ ${xrefOffset}
     status.textContent = "Generating styled PDF...";
     try {
       const data = await (0, import_bridge.invoke)("getRfiPanelData");
-      const blob = buildStyledPdf(data);
+      const pdfString = buildStyledPdfString(data);
+      const blob = new Blob([pdfString], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       const filename = `gridproof-${data?.issueKey ?? "rfi"}-audit-report.pdf`;

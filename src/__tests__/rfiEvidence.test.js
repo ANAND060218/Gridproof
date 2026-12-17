@@ -360,4 +360,87 @@ describe('retrieveRfiEvidence', () => {
     expect(result.analysis.governingSource).toContain('CO-04');
     expect(result.analysis.draft).toContain('250 mm');
   });
+
+  it('does not apply a Level 2 Grid B4 change order to a Level 3 Grid B4 RFI', async () => {
+    requestJira.mockResolvedValue(response({
+      fields: {
+        summary: 'CO-04 slab revision',
+        description: 'At Level 2 Grid B4 only, use a 250 mm slab.',
+        status: { name: 'Approved', statusCategory: { key: 'done' } },
+      },
+    }));
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'Concrete slab at Level 3 Grid B4, Drawing S-204.',
+      projectKey: 'ENG',
+      existingAnalysis: { specPageId: 'page-1', changeOrderKey: 'ENG-45' },
+    });
+
+    expect(result.analysis.governingSource).toContain('03 30 00');
+    expect(result.analysis.draft).not.toContain('250 mm');
+  });
+
+  it('keeps "review all tied sources" out of the subcontractor-facing draft when two spec sections tie', async () => {
+    requestJira.mockResolvedValue(response({ issues: [] }));
+    const secondSpecPage = {
+      id: 'page-2',
+      title: 'Mechanical Spec Book',
+      status: 'current',
+      spaceId: 'space-1',
+      version: { number: 2 },
+      body: {
+        atlas_doc_format: {
+          value: JSON.stringify({
+            type: 'doc',
+            content: [
+              { type: 'heading', content: [{ type: 'text', text: '23 05 00 — Concrete Sleeve Requirements' }] },
+              { type: 'paragraph', content: [{ type: 'text', text: 'Coordinate concrete slab sleeves at Level 3.' }] },
+            ],
+          }),
+        },
+      },
+    };
+    listConfluencePagesInSpace.mockResolvedValueOnce({ pages: [specPage, secondSpecPage], incomplete: false });
+    const result = await retrieveRfiEvidence({
+      questionText: 'Confirm concrete slab and sleeves at Level 3.',
+      projectKey: 'ENG',
+      config: { specSpaces: ['space-1'] },
+    });
+
+    expect(result.analysis.precedenceReason).toContain('review all tied sources');
+    expect(result.analysis.draft).not.toContain('review all tied sources');
+  });
+
+  it('ranks a Confluence Addendum page above a Specification Section', async () => {
+    requestJira.mockResolvedValue(response({ issues: [] }));
+    const addendumPage = {
+      id: 'page-add',
+      title: 'Addendum 1 - Structural Revisions',
+      status: 'current',
+      spaceId: 'space-1',
+      version: { number: 1 },
+      body: {
+        atlas_doc_format: {
+          value: JSON.stringify({
+            type: 'doc',
+            content: [
+              { type: 'heading', content: [{ type: 'text', text: '03 30 00 — Concrete Slab Addendum' }] },
+              { type: 'paragraph', content: [{ type: 'text', text: 'Revise Level 3 concrete slab thickness to 240 mm.' }] },
+            ],
+          }),
+        },
+      },
+    };
+    listConfluencePagesInSpace.mockResolvedValueOnce({ pages: [specPage, addendumPage], incomplete: false });
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'Level 3 concrete slab thickness?',
+      projectKey: 'ENG',
+      config: { specSpaces: ['space-1'] },
+    });
+
+    expect(result.analysis.governingSource).toContain('Concrete Slab Addendum');
+    expect(result.analysis.draft).toContain('240 mm');
+    expect(result.analysis.precedenceReason).toContain('Addendum governs');
+  });
 });

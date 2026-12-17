@@ -141,3 +141,40 @@ export function verifyDraftCitations(draft, citations, { units = DEFAULT_UNITS, 
     unverifiedSentences,
   };
 }
+
+export function findSupersededValueConflicts(replyText, discrepancy, options = {}) {
+  if (!discrepancy?.detected || !Array.isArray(discrepancy.rows) || typeof replyText !== 'string') {
+    return [];
+  }
+  const replyFacts = extractMeasurementFacts(replyText, options);
+  if (replyFacts.length === 0) {
+    return [];
+  }
+  const govRows = discrepancy.rows.filter((r) => r?.isGoverning);
+  const govFacts = govRows.flatMap((r) => extractMeasurementFacts(r.value ?? '', options));
+  if (govFacts.length === 0) {
+    return [];
+  }
+  const overriddenRows = discrepancy.rows.filter((r) => !r?.isGoverning);
+  const conflicts = [];
+  for (const row of overriddenRows) {
+    const overFacts = extractMeasurementFacts(row.value ?? '', options);
+    for (const ov of overFacts) {
+      const sameAsGov = govFacts.some((g) => g.unit === ov.unit && g.value === ov.value);
+      if (sameAsGov) {
+        continue;
+      }
+      const statedInReply = replyFacts.some((rf) => rf.unit === ov.unit && rf.value === ov.value);
+      const govInReply = replyFacts.some((rf) => govFacts.some((g) => g.unit === ov.unit && g.unit === rf.unit && g.value === rf.value));
+      if (statedInReply && !govInReply) {
+        const matchingGov = govFacts.find((g) => g.unit === ov.unit) ?? govFacts[0];
+        conflicts.push({
+          overridden: ov.raw,
+          governing: matchingGov.raw,
+          source: row.source ?? '',
+        });
+      }
+    }
+  }
+  return conflicts;
+}

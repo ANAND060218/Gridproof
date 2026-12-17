@@ -13,7 +13,7 @@ import {
   saveClockEvent,
   saveRfiAnalysis,
 } from '../services/rfiStore';
-import { verifyDraftCitations } from '../services/citationVerifier';
+import { findSupersededValueConflicts, verifyDraftCitations } from '../services/citationVerifier';
 import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
 import { readJiraIssue } from '../services/jiraIssue';
 import { isRfiIssue } from '../services/rfiAnalysisEngine';
@@ -511,6 +511,16 @@ resolver.define('approveAndPublishRfi', async (req) => {
   ).values()];
 
   const editedFromDraft = typeof record.analysis?.draft === 'string' && trimmedReply !== record.analysis.draft.trim();
+  if (editedFromDraft && record.status === 'awaiting_review') {
+    const supersededConflicts = findSupersededValueConflicts(trimmedReply, record.analysis?.discrepancy, {
+      units: config.units,
+      decimalSeparator: config.decimalSeparator,
+    });
+    if (supersededConflicts.length > 0 && overrideReason.length < 10) {
+      const first = supersededConflicts[0];
+      throw new Error(`Edited reply states a superseded value (${first.overridden}) instead of the governing value (${first.governing}). Update the reply or supply an override reason (min 10 characters).`);
+    }
+  }
   let editVerification = { verified: true, verifiedCount: 0, flaggedCount: 0, unverifiedSentences: [], verifiedCitations: [] };
   if (verificationSources.length > 0 && record.status === 'awaiting_review') {
     editVerification = verifyDraftCitations(trimmedReply, verificationSources, {

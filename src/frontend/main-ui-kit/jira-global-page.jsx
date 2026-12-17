@@ -90,6 +90,7 @@ const App = () => {
   const [rfiIssueTypesText, setRfiIssueTypesText] = useState('rfi, request for information');
   const [replyMode, setReplyMode] = useState('auto');
   const [responseDays, setResponseDays] = useState('5');
+  const [holidaysText, setHolidaysText] = useState('');
   const [llmEnabled, setLlmEnabled] = useState(false);
   const [syncNativeJiraFields, setSyncNativeJiraFields] = useState(false);
   const [healthChecks, setHealthChecks] = useState([]);
@@ -105,6 +106,7 @@ const App = () => {
     }
     setReplyMode(nextData?.settings?.replyMode ?? 'auto');
     setResponseDays(String(nextData?.settings?.responseDays ?? 5));
+    setHolidaysText(Array.isArray(nextData?.settings?.holidays) ? nextData.settings.holidays.join(', ') : '');
     setLlmEnabled(nextData?.settings?.llmEnabled === true);
     setSyncNativeJiraFields(nextData?.settings?.syncNativeJiraFields === true);
   };
@@ -158,6 +160,7 @@ const App = () => {
         rfiIssueTypes: rfiIssueTypesText.split(',').map((s) => s.trim()).filter(Boolean),
         replyMode,
         responseDays,
+        holidays: holidaysText.split(',').map((s) => s.trim()).filter(Boolean),
         llmEnabled,
         syncNativeJiraFields,
       });
@@ -552,6 +555,16 @@ const App = () => {
                 label="Step 3b: Default Contract Response Window (business days)"
                 value={responseDays}
                 onChange={(event) => setResponseDays(event.target.value)}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="contract-holidays">Step 3b-ii: Contract Holidays (YYYY-MM-DD, comma-separated)</Label>
+              <Textfield
+                id="contract-holidays"
+                label="Step 3b-ii: Contract Holidays (YYYY-MM-DD, comma-separated)"
+                placeholder="2026-12-25, 2027-01-01"
+                value={holidaysText}
+                onChange={(event) => setHolidaysText(event.target.value)}
               />
             </Stack>
             <Stack space="space.050">

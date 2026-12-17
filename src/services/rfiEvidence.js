@@ -234,17 +234,24 @@ function toSpecSources(pages, questionText) {
     });
   });
 
-  return rankSections(questionText, sections).slice(0, 3).map((section) => ({
-    type: 'Specification Section',
-    marker: `SPEC-${section.sectionNumber.replace(/\s+/g, '-')}`,
-    sourceType: 'confluence',
-    pageId: section.pageId,
-    pageTitle: section.pageTitle,
-    versionNumber: section.versionNumber,
-    sectionNumber: section.sectionNumber,
-    title: `${section.sectionNumber} ${section.title}`,
-    text: section.text,
-  }));
+  return rankSections(questionText, sections).slice(0, 3).map((section) => {
+    const page = pages.find((p) => p.id === section.pageId);
+    const hasAddendumLabel = (page?.metadata?.labels?.results ?? []).some(
+      (label) => String(label?.name ?? '').toLowerCase() === 'addendum',
+    );
+    const isAddendum = hasAddendumLabel || /\baddendum\b/i.test(`${section.pageTitle ?? ''} ${section.title ?? ''}`);
+    return {
+      type: isAddendum ? 'Addendum' : 'Specification Section',
+      marker: `${isAddendum ? 'ADD' : 'SPEC'}-${section.sectionNumber.replace(/\s+/g, '-')}`,
+      sourceType: 'confluence',
+      pageId: section.pageId,
+      pageTitle: section.pageTitle,
+      versionNumber: section.versionNumber,
+      sectionNumber: section.sectionNumber,
+      title: `${section.sectionNumber} ${section.title}`,
+      text: section.text,
+    };
+  });
 }
 
 function getGrid(text) {
@@ -267,7 +274,7 @@ function extractStructuredLocations(text) {
     area: new Set(),
   };
   const pattern = new RegExp(
-    `\\b(${LOCATION_KEYWORDS})\\s+([A-Za-z0-9-]+)(?!\\s*${LOCATION_KEYWORDS})`,
+    `\\b(${LOCATION_KEYWORDS})\\s+([A-Za-z0-9-]+)`,
     'gi',
   );
   for (const match of String(text ?? '').matchAll(pattern)) {
@@ -317,7 +324,7 @@ function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusName
     const coLoc = extractStructuredLocations(text);
     const specificKinds = ['grid', 'room', 'bay', 'column', 'zone'];
 
-    // If any specific sub-location kind appears in both CO and RFI, it must match (e.g. Level 3 Grid B4 != Level 3 Grid C2)
+    // If any sub-location kind (including level) appears in both CO and RFI, it must match (e.g. Level 2 Grid B4 != Level 3 Grid B4)
     let hasSpecificConflict = false;
     let hasSpecificMatch = false;
     for (const kind of specificKinds) {
@@ -328,6 +335,9 @@ function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusName
           hasSpecificConflict = true;
         }
       }
+    }
+    if (qLoc.level.size > 0 && coLoc.level.size > 0 && !setsIntersect(qLoc.level, coLoc.level)) {
+      hasSpecificConflict = true;
     }
 
     const broadOverlap = setsIntersect(qLoc.level, coLoc.level) || setsIntersect(qLoc.area, coLoc.area);
@@ -360,7 +370,7 @@ function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusName
   };
 }
 
-async function searchChangeOrders(projectKey, userId) {
+async function searchChangeOrders(projectKey, userId, approvedStatusNames = ['Approved', 'Done']) {
   if (!projectKey || !/^[A-Z][A-Z0-9_]{1,14}$/i.test(projectKey)) {
     return {
       issues: [],
@@ -368,7 +378,13 @@ async function searchChangeOrders(projectKey, userId) {
     };
   }
 
-  const jql = `project = "${projectKey}" AND statusCategory = Done AND (summary ~ "change order" OR summary ~ "CO-") ORDER BY updated DESC`;
+  const cleanStatuses = (Array.isArray(approvedStatusNames) ? approvedStatusNames : [])
+    .map((s) => String(s ?? '').replace(/["\\]/g, '').trim())
+    .filter(Boolean);
+  const statusClause = cleanStatuses.length > 0
+    ? `(status in (${cleanStatuses.map((s) => `"${s}"`).join(', ')}) OR statusCategory = Done)`
+    : 'statusCategory = Done';
+  const jql = `project = "${projectKey}" AND ${statusClause} AND (summary ~ "change order" OR summary ~ "CO-") ORDER BY updated DESC`;
   const response = await api.asUser(userId).requestJira(
     route`/rest/api/3/search/jql?jql=${jql}&maxResults=25&fields=summary,description,status`,
   );
@@ -401,7 +417,7 @@ async function getApplicableChangeOrder(issueKey, questionText, userId, projectK
     return evaluateChangeOrder(issue, issueKey, questionText, options);
   }
 
-  const search = await searchChangeOrders(projectKey, userId);
+  const search = await searchChangeOrders(projectKey, userId, options.approvedStatusNames);
   const candidates = search.issues
     .filter((issue) => issue?.key && issue.fields)
     .map((issue) => evaluateChangeOrder(issue, issue.key, questionText, options))
@@ -439,9 +455,10 @@ function sourceSentences(text, marker, questionText = '') {
   return top.map(({ sentence }) => `${sentence.replace(/[.!?]+$/, '')} [${marker}].`);
 }
 
-function createDraft(winner, reason, questionText = '') {
+function createDraft(winner, reason, questionText = '', { tied = false } = {}) {
   const sentences = sourceSentences(winner.text, winner.marker, questionText);
-  sentences.push(`Governing authority: ${winner.title}; ${reason.replace(/[.!?]+$/, '')} [${winner.marker}].`);
+  const draftReason = tied ? `${winner.type} governs` : reason.replace(/[.!?]+$/, '');
+  sentences.push(`Governing authority: ${winner.title}; ${draftReason} [${winner.marker}].`);
   return sentences.join(' ');
 }
 
@@ -551,7 +568,7 @@ export async function retrieveRfiEvidence({
     }));
   const sources = [...specSources, ...(changeOrderResult.source ? [changeOrderResult.source] : []), ...pdfSources];
   const precedence = resolvePrecedence(sources, config?.precedenceOrder);
-  const deterministicDraft = createDraft(precedence.winner, precedence.reason, questionText);
+  const deterministicDraft = createDraft(precedence.winner, precedence.reason, questionText, { tied: precedence.tied });
   const usageStore = typeof getLlmUsageCount === 'function' && typeof incrementLlmUsage === 'function'
     ? { getCount: getLlmUsageCount, increment: incrementLlmUsage }
     : null;

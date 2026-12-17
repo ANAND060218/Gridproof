@@ -1,4 +1,8 @@
-import { extractMeasurementFacts, verifyDraftCitations } from '../services/citationVerifier';
+import {
+  extractMeasurementFacts,
+  findSupersededValueConflicts,
+  verifyDraftCitations,
+} from '../services/citationVerifier';
 
 describe('verifyDraftCitations', () => {
   const citations = [{
@@ -103,5 +107,18 @@ describe('verifyDraftCitations', () => {
     expect(
       verifyDraftCitations('Provide a 12,5 mm joint [SPEC-2].', commaDecimalCitation, { decimalSeparator: ',' }).verified,
     ).toBe(true);
+  });
+
+  it('flags an edited reply that asserts a superseded value without the governing value', () => {
+    const discrepancy = {
+      detected: true,
+      rows: [
+        { source: 'CO-04', value: '250 mm', isGoverning: true },
+        { source: '03 30 00', value: '225 mm', isGoverning: false },
+      ],
+    };
+
+    expect(findSupersededValueConflicts('Use a 225 mm slab [SPEC-03-30-00].', discrepancy)).toHaveLength(1);
+    expect(findSupersededValueConflicts('Supersede 225 mm with a 250 mm slab [CLSD-16].', discrepancy)).toEqual([]);
   });
 });
