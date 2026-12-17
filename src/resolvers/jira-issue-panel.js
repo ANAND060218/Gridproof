@@ -105,6 +105,32 @@ async function getStoredOrPropertyRecord(issueKey, userId) {
   return { record, clockEvents };
 }
 
+function buildVerificationSources(analysis, citations = []) {
+  const precedentSources = (analysis?.matchedPrecedents ?? [])
+    .filter((p) => p && !p.stale && !p.restricted && p.issueKey && typeof p.answer === 'string' && p.answer.trim())
+    .map((p) => ({
+      marker: p.issueKey,
+      sourceType: 'jira',
+      issueKey: p.issueKey,
+      title: `Approved Precedent ${p.issueKey}`,
+      text: p.answer,
+    }));
+
+  const rawSources = [
+    ...(analysis?.verifiedCitations ?? []),
+    ...(Array.isArray(citations) ? citations : []),
+    ...precedentSources,
+  ];
+  return [...new Map(
+    rawSources
+      .filter((item) => item && !item.restricted && typeof item.text === 'string' && item.text.length > 0)
+      .map((item) => [item.marker ?? item.id ?? `${item.pageId}:${item.sectionNumber}`, {
+        ...item,
+        marker: item.marker ?? item.id ?? `SPEC-${String(item.sectionNumber ?? '').replace(/\s+/g, '-')}`,
+      }]),
+  ).values()];
+}
+
 const MAX_INLINE_IMAGE_BYTES = 512 * 1024;
 const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp', 'image/svg+xml']);
 
@@ -497,18 +523,7 @@ resolver.define('approveAndPublishRfi', async (req) => {
   const trimmedReply = officialReply.trim();
   const overrideReason = typeof req?.payload?.overrideReason === 'string' ? req.payload.overrideReason.trim() : '';
   const storedCitations = typeof listCitations === 'function' ? await listCitations(issueKey) : [];
-  const rawSources = [
-    ...(record.analysis?.verifiedCitations ?? []),
-    ...(Array.isArray(storedCitations) ? storedCitations : []),
-  ];
-  const verificationSources = [...new Map(
-    rawSources
-      .filter((item) => item && typeof item.text === 'string' && item.text.length > 0)
-      .map((item) => [item.marker ?? item.id ?? `${item.pageId}:${item.sectionNumber}`, {
-        ...item,
-        marker: item.marker ?? item.id ?? `SPEC-${String(item.sectionNumber ?? '').replace(/\s+/g, '-')}`,
-      }]),
-  ).values()];
+  const verificationSources = buildVerificationSources(record.analysis, storedCitations);
 
   const editedFromDraft = typeof record.analysis?.draft === 'string' && trimmedReply !== record.analysis.draft.trim();
   if (editedFromDraft && record.status === 'awaiting_review') {
@@ -787,8 +802,15 @@ resolver.define('verifyDraftPreview', async (req) => {
       reasons: ['No analysis record found.'],
     };
   }
+  const redacted = await redactInaccessibleConfluenceData({
+    analysis: record.analysis,
+    citations: Array.isArray(storedCitations) ? storedCitations : [],
+  });
+  const redactedAnalysis = redacted?.analysis ?? record.analysis;
+  const redactedCitations = redacted?.citations ?? storedCitations;
+
   const config = normalizeConfig(configRaw);
-  const conflicts = findSupersededValueConflicts(candidate, record.analysis?.discrepancy, {
+  const conflicts = findSupersededValueConflicts(candidate, redactedAnalysis?.discrepancy, {
     units: config.units,
     decimalSeparator: config.decimalSeparator,
   });
@@ -803,18 +825,7 @@ resolver.define('verifyDraftPreview', async (req) => {
     };
   }
 
-  const rawSources = [
-    ...(record.analysis?.verifiedCitations ?? []),
-    ...(Array.isArray(storedCitations) ? storedCitations : []),
-  ];
-  const verificationSources = [...new Map(
-    rawSources
-      .filter((item) => item && typeof item.text === 'string' && item.text.length > 0)
-      .map((item) => [item.marker ?? item.id ?? `${item.pageId}:${item.sectionNumber}`, {
-        ...item,
-        marker: item.marker ?? item.id ?? `SPEC-${String(item.sectionNumber ?? '').replace(/\s+/g, '-')}`,
-      }]),
-  ).values()];
+  const verificationSources = buildVerificationSources(redactedAnalysis, redactedCitations);
 
   if (verificationSources.length === 0) {
     return {

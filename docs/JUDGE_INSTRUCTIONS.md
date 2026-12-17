@@ -14,7 +14,7 @@ Use any Atlassian Cloud site with **Jira** (or Jira Service Management), **Confl
    - `read:page:confluence` (`allowImpersonation: true`) — Read specification pages and enforce per-user page access checks on read.
    - `read:confluence-content.summary` — Required by `avi:confluence:updated:page` trigger to detect when tracked specification pages are updated.
    - `read:space:confluence` (`allowImpersonation: true`) — List Confluence specification spaces in Setup Wizard.
-   - `write:page:confluence` (`allowImpersonation: true`) — Used **only** by **Load Sample Project** to seed v2 sample spec pages.
+   - `write:page:confluence` (`allowImpersonation: true`) — Used by **Log Ruling to Confluence** (appends approved rulings to the `gridproof RFI Decision Register` page) and **Load Sample Project** (seeds v2 sample spec pages).
    - `delete:page:confluence` (`allowImpersonation: true`) — Used **only** by **Remove Sample** to delete seeded sample pages.
 
 ## 3. Configure & Load Sample Data

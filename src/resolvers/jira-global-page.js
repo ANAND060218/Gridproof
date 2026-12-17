@@ -417,6 +417,9 @@ resolver.define('getGlobalPageData', async (req) => {
       urgency: analysis.urgency ?? 'normal',
       costImpact: Boolean(analysis.impactFlags?.costImpact),
       scheduleImpact: Boolean(analysis.impactFlags?.scheduleImpact),
+      hasStaleRuling: (analysis.matchedPrecedents ?? []).some((p) => p.stale) || (analysis.specUpdateAlerts?.length ?? 0) > 0,
+      evidenceComplete: analysis.evidenceComplete === true,
+      flaggedCount: analysis.flaggedCount ?? 0,
       governingSource: analysis.governingSource ?? null,
       suggestedReviewer: analysis.suggestedReviewer?.displayName ?? null,
       ballInCourt: getBallInCourt(status, issue, analysis),
@@ -445,17 +448,23 @@ resolver.define('getGlobalPageData', async (req) => {
   }
   const specHotspots = [...hotspotMap.values()].sort((a, b) => b.count - a.count).slice(0, 10);
 
+  const analyzedRows = rows.filter((r) => r.evidenceComplete);
+  const cleanVerifiedRows = analyzedRows.filter((r) => (r.flaggedCount ?? 0) === 0);
   const summary = {
     total: rows.length,
     awaitingClarification: rows.filter((r) => r.analysisStatus === 'awaiting_clarification').length,
     awaitingReview: rows.filter((r) => r.analysisStatus === 'awaiting_review').length,
     replied: rows.filter((r) => r.analysisStatus === 'replied').length,
     overdue: rows.filter((r) => r.clockSummary?.overdue).length,
+    staleRulingsFlagged: rows.filter((r) => r.hasStaleRuling).length,
+    verificationPassRate: analyzedRows.length > 0
+      ? `${Math.round((cleanVerifiedRows.length / analyzedRows.length) * 100)}%`
+      : '—',
     inaccessibleCount: issueChecks.filter((entry) => !entry.issue).length,
     permissionDeniedCount: issueChecks.filter((entry) => entry.issueAccessStatus === 403).length,
     notFoundOrHiddenCount: issueChecks.filter((entry) => entry.issueAccessStatus === 404).length,
-    recordsTruncated: storedRecords.length === 25,
-    citationsTruncated: allCitations.length === 100,
+    recordsTruncated: storedRecords.length === 100,
+    citationsTruncated: allCitations.length === 500,
     propertyReadFailures: issueChecks.filter((entry) => entry.propertyError).length,
   };
 
@@ -464,10 +473,10 @@ resolver.define('getGlobalPageData', async (req) => {
     incompleteNotices.push(`Jira/Confluence project discovery failed; target options may be incomplete (${targetResult.error}).`);
   }
   if (summary.recordsTruncated) {
-    incompleteNotices.push('The RFI Log is showing the latest 25 stored records; additional records may be omitted.');
+    incompleteNotices.push('The RFI Log is showing the latest 100 stored records; additional records may be omitted.');
   }
   if (summary.citationsTruncated) {
-    incompleteNotices.push('Spec hotspot counts use at most 100 stored citations; additional citations may be omitted.');
+    incompleteNotices.push('Spec hotspot counts use at most 500 stored citations; additional citations may be omitted.');
   }
   if (summary.propertyReadFailures > 0) {
     incompleteNotices.push(`${summary.propertyReadFailures} Jira issue property read(s) failed; SQL fallback data is shown and may be stale.`);

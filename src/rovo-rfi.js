@@ -442,10 +442,21 @@ export async function verifyRfiDraft(payload = {}) {
       };
     }
 
+    const precedentSources = (analysis.matchedPrecedents ?? [])
+      .filter((p) => p && !p.stale && !p.restricted && p.issueKey && typeof p.answer === 'string' && p.answer.trim())
+      .map((p) => ({
+        marker: p.issueKey,
+        sourceType: 'jira',
+        issueKey: p.issueKey,
+        title: `Approved Precedent ${p.issueKey}`,
+        text: p.answer,
+      }));
+
     const sources = [
       ...(analysis.verifiedCitations ?? []),
       ...(context.citations ?? []),
-    ].filter((s) => s && typeof s.text === 'string' && s.text.length > 0)
+      ...precedentSources,
+    ].filter((s) => s && !s.restricted && typeof s.text === 'string' && s.text.length > 0)
       .map((s) => ({
         ...s,
         marker: s.marker ?? s.id ?? `SPEC-${String(s.sectionNumber ?? '').replace(/\s+/g, '-')}`,

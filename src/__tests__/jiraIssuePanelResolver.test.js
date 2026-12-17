@@ -474,4 +474,41 @@ describe('Jira issue panel resolver identity', () => {
       analysis: expect.objectContaining({ decisionLogPageId: 'reg-1' }),
     }));
   });
+
+  it('verifyDraftPreview accepts cited fresh matchedPrecedents and blocks restricted Confluence citations', async () => {
+    getRfiRecord.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: {
+        matchedPrecedents: [{
+          issueKey: 'CLSD-90',
+          stale: false,
+          answer: 'Maintain 50 mm cover over reinforcement.',
+        }],
+        verifiedCitations: [{
+          marker: 'SPEC-03-30-00',
+          sourceType: 'confluence',
+          pageId: 'secret-page',
+          pageTitle: 'Secret Spec',
+          versionNumber: 2,
+          sectionNumber: '03 30 00',
+          text: 'Use 225 mm slab.',
+        }],
+      },
+    });
+    api.asUser.mockReturnValue({
+      requestConfluence: jest.fn().mockResolvedValue({ ok: false, status: 403 }),
+    });
+
+    const precedentOk = await handler.verifyDraftPreview({
+      context: { accountId: 'reviewer-1', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Maintain 50 mm cover over reinforcement [CLSD-90].' },
+    });
+    expect(precedentOk.verified).toBe(true);
+
+    const restrictedBlocked = await handler.verifyDraftPreview({
+      context: { accountId: 'reviewer-1', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Use 225 mm slab [SPEC-03-30-00].' },
+    });
+    expect(restrictedBlocked.verified).toBe(false);
+  });
 });

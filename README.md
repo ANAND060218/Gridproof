@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml/badge.svg)](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml)
 ![Runs on Atlassian](https://img.shields.io/badge/Forge-Runs%20on%20Atlassian-0052CC)
-![Tests](https://img.shields.io/badge/Jest-31%20suites%20%7C%20125%20tests-2ea44f)
+![Tests](https://img.shields.io/badge/Jest-31%20suites%20%7C%20129%20tests-2ea44f)
 
 **Every sentence of a construction RFI draft is verified against a pinned Confluence specification version or approved change order, the contract clock keeps business-day time, and a named engineer signs off before any official reply is published.**
 
@@ -45,8 +45,8 @@ flowchart LR
 
 | Bonus Category | Manifest Module(s) | File Path(s) | How to Verify |
 |---|---|---|---|
-| **Best Agents** | `rovo:agent`, `rovo:skill`, 10 `action` modules | `manifest.yml`, `src/rovo-rfi.js`, `skills/rfi-desk/SKILL.md` | Open **Ask Rovo → gridproof RFI Desk** and ask for RFI status, evidence, or safe `analyze-rfi` queueing |
-| **Best App with Atlassian MCP** | `rovo:mcp` (10 tools) | `manifest.yml`, `src/rovo-rfi.js`, `skill.md` | Enable tools in Atlassian Admin → Connected apps → gridproof → Tools; connect Claude Desktop/Cursor (see `skill.md`) |
+| **Best Agents** | `rovo:agent`, `rovo:skill`, 11 `action` modules | `manifest.yml`, `src/rovo-rfi.js`, `skills/rfi-desk/SKILL.md` | Open **Ask Rovo → gridproof RFI Desk** and ask for RFI status, evidence, `verify-rfi-draft`, or safe `analyze-rfi` queueing |
+| **Best App with Atlassian MCP** | `rovo:mcp` (11 tools) | `manifest.yml`, `src/rovo-rfi.js`, `skill.md` | Enable tools in Atlassian Admin → Connected apps → gridproof → Tools; connect Claude Desktop/Cursor (see `skill.md`) |
 | **Best Teamwork Graph Integration** | `read:graph:issue:jira`, `read:graph:user:atlassian` | `src/services/reviewerRouter.js`, `src/services/teamworkGraphContext.js` | View **Suggested Reviewer** workload and **Related Work (Teamwork Graph Provenance)** on an RFI or call `get-related-work` |
 
 ---
@@ -64,7 +64,7 @@ flowchart LR
 ---
 
 ## Evaluation Benchmark & Tests
-- **Unit & Integration Tests:** `npm test` → **31 suites, 125 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
+- **Unit & Integration Tests:** `npm test` → **31 suites, 129 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
 - **Independent Labelled Benchmark:** **27 / 27 (100.0%)** accuracy; Citation Verifier confusion matrix (12 positive/negative cases): **TP=5, TN=7, FP=0, FN=0 (100.0% precision, 100.0% recall)** (see [docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - **Lint:** `forge lint` passes with 0 errors.
 
