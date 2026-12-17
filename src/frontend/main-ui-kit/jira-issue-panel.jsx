@@ -47,6 +47,15 @@ const reviewCardStyle = xcss({
   padding: 'space.200',
 });
 
+const itemCardStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.100',
+  padding: 'space.150',
+});
+
 const STATUS_APPEARANCE = {
   awaiting_clarification: 'moved',
   evidence_pending: 'default',
@@ -698,31 +707,86 @@ const App = () => {
               <Stack space="space.150">
                 {data?.relatedWork && (data.relatedWork.relatedIssues?.length || data.relatedWork.relatedPages?.length || data.relatedWork.contributors?.length || data.relatedWork.twgActiveWork?.length) ? (
                   <SectionMessage appearance="information" title="Related Work (Teamwork Graph Provenance)">
-                    <Stack space="space.050">
+                    <Stack space="space.100">
                       <Text>{data.relatedWork.note}</Text>
                       {data.relatedWork.twgSharedProjects?.length ? (
-                        <Text>
-                          Teamwork Graph shared projects: {data.relatedWork.twgSharedProjects.join(', ')}
-                        </Text>
+                        <Inline space="space.050" alignBlock="center">
+                          <Lozenge appearance="inprogress">{data.issueKey}</Lozenge>
+                          <Text>→</Text>
+                          {data.relatedWork.twgSharedProjects.map((proj) => (
+                            <Lozenge key={`proj-${proj}`} appearance="default">{proj}</Lozenge>
+                          ))}
+                        </Inline>
                       ) : null}
-                      {(data.relatedWork.twgActiveWork ?? []).map((item) => (
-                        <Text key={`twg-${item.key}`}>
-                          [Teamwork Graph] <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
-                        </Text>
-                      ))}
-                      {(data.relatedWork.relatedIssues ?? []).map((item) => (
-                        <Text key={item.key}>
-                          [Jira Link] <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
-                        </Text>
-                      ))}
+                      {data.relatedWork.contributors?.length ? (
+                        <Inline space="space.050">
+                          {data.relatedWork.contributors.map((person) => (
+                            <Lozenge key={`${person.accountId}-${person.role}`} appearance="default">
+                              {person.role}: {person.displayName}
+                            </Lozenge>
+                          ))}
+                        </Inline>
+                      ) : null}
+                      {(data.relatedWork.twgActiveWork?.length || data.relatedWork.relatedIssues?.length) ? (
+                        <DynamicTable
+                          head={{
+                            cells: [
+                              { key: 'src', content: 'Graph Edge' },
+                              { key: 'item', content: 'Connected Work' },
+                              { key: 'status', content: 'Status' },
+                            ],
+                          }}
+                          rows={[
+                            ...(data.relatedWork.twgActiveWork ?? []).map((item) => ({
+                              key: `twg-${item.key}`,
+                              cells: [
+                                { key: 'src', content: <Lozenge appearance="inprogress">Teamwork Graph</Lozenge> },
+                                {
+                                  key: 'item',
+                                  content: (
+                                    <Text>
+                                      <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary}
+                                    </Text>
+                                  ),
+                                },
+                                {
+                                  key: 'status',
+                                  content: (
+                                    <Lozenge appearance={/^(done|closed|resolved|approved)$/i.test(item.status) ? 'success' : 'moved'}>
+                                      {item.status}
+                                    </Lozenge>
+                                  ),
+                                },
+                              ],
+                            })),
+                            ...(data.relatedWork.relatedIssues ?? []).map((item) => ({
+                              key: `jira-${item.key}`,
+                              cells: [
+                                { key: 'src', content: <Lozenge appearance="default">Jira Link</Lozenge> },
+                                {
+                                  key: 'item',
+                                  content: (
+                                    <Text>
+                                      <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary}
+                                    </Text>
+                                  ),
+                                },
+                                {
+                                  key: 'status',
+                                  content: (
+                                    <Lozenge appearance={/^(done|closed|resolved|approved)$/i.test(item.status) ? 'success' : 'default'}>
+                                      {item.status}
+                                    </Lozenge>
+                                  ),
+                                },
+                              ],
+                            })),
+                          ]}
+                        />
+                      ) : null}
                       {(data.relatedWork.relatedPages ?? []).map((page) => (
                         <Text key={page.url}>
                           [Jira Remote Link] <Link href={page.url}>{page.title}</Link>
-                        </Text>
-                      ))}
-                      {(data.relatedWork.contributors ?? []).map((person) => (
-                        <Text key={`${person.accountId}-${person.role}`}>
-                          {person.role}: {person.displayName}
                         </Text>
                       ))}
                     </Stack>
@@ -768,36 +832,37 @@ const App = () => {
                       {analysis.matchedPrecedents
                         .filter((p) => !dismissedPrecedents.includes(p.issueKey))
                         .map((precedent) => (
-                          <Stack key={precedent.issueKey} space="space.050">
-                            <Inline space="space.100">
-                              <Link href={`/browse/${precedent.issueKey}`}>{precedent.issueKey}</Link>
-                              {precedent.stale ? (
-                                <Lozenge appearance="moved">Source updated since this ruling</Lozenge>
-                              ) : null}
-                            </Inline>
-                            <Text>{precedent.answer}</Text>
-                            <Text>
-                              Approved by: {precedent.approvedBy ?? 'Reviewer'} | Date: {precedent.approvedAt ?? '—'}
-                            </Text>
-                            <Text>{precedent.reviewNote}</Text>
-                            <ButtonGroup>
-                              {!precedent.stale && awaitingReview ? (
+                          <Box key={precedent.issueKey} xcss={itemCardStyle}>
+                            <Stack space="space.075">
+                              <Inline spread="space-between" alignBlock="center">
+                                <Link href={`/browse/${precedent.issueKey}`}>{precedent.issueKey}</Link>
+                                <Lozenge appearance={precedent.stale ? 'moved' : 'success'}>
+                                  {precedent.stale ? 'Stale — Spec Updated' : 'Fresh Precedent'}
+                                </Lozenge>
+                              </Inline>
+                              <Text>{precedent.answer}</Text>
+                              <Text>
+                                Approved by {precedent.approvedBy ?? 'Reviewer'} • {precedent.approvedAt ?? '—'}
+                              </Text>
+                              <Text>{precedent.reviewNote}</Text>
+                              <ButtonGroup>
+                                {!precedent.stale && awaitingReview ? (
+                                  <Button
+                                    isDisabled={busy}
+                                    onClick={() => handleCitePrecedent(precedent)}
+                                  >
+                                    Cite Precedent in Draft
+                                  </Button>
+                                ) : null}
                                 <Button
                                   appearance="subtle"
-                                  isDisabled={busy}
-                                  onClick={() => handleCitePrecedent(precedent)}
+                                  onClick={() => setDismissedPrecedents((prev) => [...prev, precedent.issueKey])}
                                 >
-                                  Cite Precedent in Draft
+                                  Dismiss
                                 </Button>
-                              ) : null}
-                              <Button
-                                appearance="subtle"
-                                onClick={() => setDismissedPrecedents((prev) => [...prev, precedent.issueKey])}
-                              >
-                                Dismiss Suggestion
-                              </Button>
-                            </ButtonGroup>
-                          </Stack>
+                              </ButtonGroup>
+                            </Stack>
+                          </Box>
                         ))}
                     </Stack>
                   </SectionMessage>

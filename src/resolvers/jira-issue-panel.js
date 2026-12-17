@@ -898,22 +898,49 @@ resolver.define('publishRulingToConfluence', async (req) => {
   }
 
   const registerTitle = 'gridproof RFI Decision Register';
+  const approverText = record.analysis.approvedByName ?? record.analysis.approvedBy ?? 'Reviewer';
+  const approvedAtText = record.analysis.approvedAt ?? new Date().toISOString();
+  const specText = `${record.analysis.specPageTitle ?? 'N/A'}${record.analysis.specVersion ? ` (v${record.analysis.specVersion})` : ''}`;
+  const tableRow = (label, value) => ({
+    type: 'tableRow',
+    content: [
+      {
+        type: 'tableHeader',
+        attrs: { colwidth: [180] },
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: label, marks: [{ type: 'strong' }] }] }],
+      },
+      {
+        type: 'tableCell',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: String(value ?? '—') }] }],
+      },
+    ],
+  });
   const entryNodes = [
     {
-      type: 'heading',
-      attrs: { level: 3 },
-      content: [{ type: 'text', text: `${issueKey} — ${record.analysis.governingSource ?? 'Approved RFI Ruling'}` }],
-    },
-    {
-      type: 'paragraph',
-      content: [{
-        type: 'text',
-        text: `Approved by ${record.analysis.approvedByName ?? record.analysis.approvedBy ?? 'Reviewer'} at ${record.analysis.approvedAt ?? new Date().toISOString()} | Spec: ${record.analysis.specPageTitle ?? 'N/A'}${record.analysis.specVersion ? ` (v${record.analysis.specVersion})` : ''}`,
-      }],
-    },
-    {
-      type: 'paragraph',
-      content: [{ type: 'text', text: record.analysis.officialReply }],
+      type: 'panel',
+      attrs: { panelType: 'success' },
+      content: [
+        {
+          type: 'heading',
+          attrs: { level: 3 },
+          content: [
+            { type: 'status', attrs: { text: 'APPROVED', color: 'green', localId: issueKey } },
+            { type: 'text', text: `  ${issueKey} — ${record.analysis.governingSource ?? 'Approved RFI Ruling'}` },
+          ],
+        },
+        {
+          type: 'table',
+          attrs: { isNumberColumnEnabled: false, layout: 'default' },
+          content: [
+            tableRow('Jira RFI', issueKey),
+            tableRow('Governing Authority', record.analysis.governingSource ?? '—'),
+            tableRow('Pinned Specification', specText),
+            tableRow('Approved By', approverText),
+            tableRow('Approved At', approvedAtText),
+            tableRow('Official Ruling', record.analysis.officialReply),
+          ],
+        },
+      ],
     },
   ];
 
@@ -965,8 +992,17 @@ resolver.define('publishRulingToConfluence', async (req) => {
       version: 1,
       content: [
         {
-          type: 'paragraph',
-          content: [{ type: 'text', text: 'Approved construction RFI rulings logged from gridproof for bidirectional traceability.' }],
+          type: 'panel',
+          attrs: { panelType: 'info' },
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'text', text: 'gridproof RFI Decision Register', marks: [{ type: 'strong' }] },
+                { type: 'text', text: ' — Engineer-approved construction RFI rulings logged from Jira for bidirectional Confluence traceability.' },
+              ],
+            },
+          ],
         },
         ...entryNodes,
       ],
