@@ -34,6 +34,15 @@ const globalHeaderStyle = xcss({
   padding: 'space.200',
 });
 
+const kpiCardStyle = xcss({
+  backgroundColor: 'color.background.neutral.subtle',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.100',
+  padding: 'space.150',
+});
+
 const STATUS_APPEARANCE = {
   awaiting_clarification: 'moved',
   evidence_pending: 'default',
@@ -366,6 +375,42 @@ const App = () => {
           </Stack>
         </SectionMessage>
       ) : null}
+
+      <Inline space="space.150">
+        <Box xcss={kpiCardStyle}>
+          <Stack space="space.025">
+            <Text>Open RFIs</Text>
+            <Heading size="medium">{Math.max(0, (summary.total ?? 0) - (summary.replied ?? 0))}</Heading>
+          </Stack>
+        </Box>
+        <Box xcss={kpiCardStyle}>
+          <Stack space="space.025">
+            <Text>Overdue / Due Soon</Text>
+            <Heading size="medium">{summary.overdue ?? 0}</Heading>
+          </Stack>
+        </Box>
+        <Box xcss={kpiCardStyle}>
+          <Stack space="space.025">
+            <Text>Stale Rulings Flagged</Text>
+            <Heading size="medium">
+              {items.filter((item) => (item.analysis?.matchedPrecedents ?? []).some((p) => p.stale) || (item.analysis?.specUpdateAlerts?.length ?? 0) > 0).length}
+            </Heading>
+          </Stack>
+        </Box>
+        <Box xcss={kpiCardStyle}>
+          <Stack space="space.025">
+            <Text>Verification Pass Rate</Text>
+            <Heading size="medium">
+              {(() => {
+                const analyzed = items.filter((item) => item.analysis?.evidenceComplete === true);
+                if (analyzed.length === 0) return '—';
+                const clean = analyzed.filter((item) => (item.analysis?.flaggedCount ?? 0) === 0).length;
+                return `${Math.round((clean / analyzed.length) * 100)}%`;
+              })()}
+            </Heading>
+          </Stack>
+        </Box>
+      </Inline>
 
       <Inline space="space.150">
         <Lozenge appearance="default">Total RFIs: {summary.total ?? 0}</Lozenge>

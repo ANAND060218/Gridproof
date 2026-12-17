@@ -15,6 +15,10 @@ import ForgeReconciler, {
   Spinner,
   Stack,
   Strike,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   ProgressBar,
   Text,
   TextArea,
@@ -71,6 +75,7 @@ const App = () => {
   const [draftEdit, setDraftEdit] = useState('');
   const [overrideReason, setOverrideReason] = useState('');
   const [dismissedPrecedents, setDismissedPrecedents] = useState([]);
+  const [verifyPreview, setVerifyPreview] = useState(null);
 
   const refresh = async () => {
     const nextData = await invoke('getRfiPanelData');
@@ -189,6 +194,45 @@ const App = () => {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleVerifyEditNow = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await invoke('verifyDraftPreview', { officialReply: draftEdit });
+      setVerifyPreview(res);
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishToConfluence = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await invoke('publishRulingToConfluence');
+      await refresh();
+      setNotice(
+        res.alreadyLogged
+          ? `Ruling already logged to ${res.title}.`
+          : `Logged verified ruling to Confluence "${res.title}".`,
+      );
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCitePrecedent = (precedent) => {
+    const snippet = `${String(precedent.answer ?? '').trim().replace(/[.!?]+$/, '')} [${precedent.issueKey}].`;
+    setDraftEdit((prev) => (prev?.trim() ? `${prev.trim()} ${snippet}` : snippet));
+    setVerifyPreview(null);
+    setNotice(`Cited ${precedent.issueKey} in draft. Click "Verify Edit Now" to check citations.`);
   };
 
   const record = data?.record;
@@ -383,332 +427,392 @@ const App = () => {
             </SectionMessage>
           ) : null}
 
-          {(analysis?.unverifiedDrawings?.length || analysis?.pdfParseSummary) ? (
-            <SectionMessage appearance="warning" title="Verification Scope">
-              <Stack space="space.050">
-                {(analysis?.pdfParseSummary?.parsedFiles ?? []).length > 0 ? (
-                  <Text>
-                    Parsed vector PDF text from: {analysis.pdfParseSummary.parsedFiles.join(', ')}. Non-text CAD/raster drawings are not parsed.
-                  </Text>
-                ) : null}
-                {(analysis?.pdfParseSummary?.scannedFiles ?? []).length > 0 ? (
-                  <Text>
-                    Attached PDF(s) {analysis.pdfParseSummary.scannedFiles.join(', ')} contain no extractable text (scanned/raster); verify manually.
-                  </Text>
-                ) : null}
-                {(analysis?.unverifiedDrawings ?? []).map((item) => (
-                  <Text key={item.drawing}>{item.note}</Text>
-                ))}
-              </Stack>
-            </SectionMessage>
-          ) : null}
+          <Tabs id="rfi-panel-tabs">
+            <TabList>
+              <Tab>Sign-Off & Draft</Tab>
+              <Tab>Evidence & Chart</Tab>
+              <Tab>Context & Routing</Tab>
+            </TabList>
 
-          {analysis?.evidenceRows?.length ? (
-            <SectionMessage appearance="information" title="Document Precedence Ladder">
-              <Stack space="space.100">
-                {analysis.evidenceRows.map((row, index) => {
-                  const measurement = String(row.extractedValue ?? '')
-                    .match(/\b\d+(?:[.,]\d+)?\s?(?:mm|cm|m|inches?|ft|feet|MPa|kPa|psi|ksi)\b/i)?.[0];
-                  const verified = analysis.verifiedCitations?.some(
-                    (citation) => citation.marker === row.marker,
-                  );
-                  return (
-                    <Inline key={`ladder-${row.marker}`} space="space.100" alignBlock="center">
-                      <Lozenge appearance={row.isGoverning ? 'success' : 'default'}>
-                        {row.isGoverning ? 'Governing' : `Superseded ${index + 1}`}
+            <TabPanel>
+              <Stack space="space.150">
+                {analysis?.evidenceRows?.length ? (
+                  <Inline space="space.050" alignBlock="center">
+                    {analysis.evidenceRows.map((row, idx) => (
+                      <Lozenge
+                        key={`strip-${row.marker}`}
+                        appearance={row.isGoverning ? 'success' : 'default'}
+                      >
+                        {idx > 0 ? '> ' : ''}{row.reference} ({row.isGoverning ? 'Governing' : 'Superseded'})
                       </Lozenge>
-                      <Text>{row.reference}</Text>
-                      {verified && measurement ? (
-                        <Lozenge appearance="success">Verified {measurement}</Lozenge>
-                      ) : null}
-                    </Inline>
-                  );
-                })}
-                {analysis.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
-              </Stack>
-            </SectionMessage>
-          ) : null}
-
-          {analysis?.evidenceRows?.length ? (
-            <SectionMessage appearance="information" title="Evidence Stack">
-              <Stack space="space.100">
-                <DynamicTable
-                  head={{
-                    cells: [
-                      { key: 'type', content: 'Type' },
-                      { key: 'ref', content: 'Reference' },
-                      { key: 'ver', content: 'Version' },
-                      { key: 'val', content: 'Extracted Value' },
-                      { key: 'status', content: 'Authority' },
-                    ],
-                  }}
-                  rows={analysis.evidenceRows.map((row) => ({
-                    key: row.marker,
-                    cells: [
-                      { key: 'type', content: <Text>{row.type}</Text> },
-                      {
-                        key: 'ref',
-                        content: row.restricted ? (
-                          <Text>restricted source</Text>
-                        ) : row.href ? (
-                          <Link href={row.href}>
-                            {row.isOverridden ? <Strike>{row.reference}</Strike> : row.reference}
-                          </Link>
-                        ) : (
-                          <Text>{row.isOverridden ? <Strike>{row.reference}</Strike> : row.reference}</Text>
-                        ),
-                      },
-                      { key: 'ver', content: <Text>{row.versionOrDate}</Text> },
-                      {
-                        key: 'val',
-                        content: <Text>{row.isOverridden ? <Strike>{row.extractedValue}</Strike> : row.extractedValue}</Text>,
-                      },
-                      {
-                        key: 'status',
-                        content: row.restricted ? (
-                          <Lozenge appearance="removed">Restricted Source</Lozenge>
-                        ) : row.isGoverning ? (
-                          <Lozenge appearance="success">Governing</Lozenge>
-                        ) : (
-                          <Lozenge appearance="default">Superseded</Lozenge>
-                        ),
-                      },
-                    ],
-                  }))}
-                />
-                {analysis.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
-              </Stack>
-            </SectionMessage>
-          ) : analysis?.governingSource ? (
-            <SectionMessage appearance="information" title="Governing Authority & Citations">
-              <Stack space="space.050">
-                <Text>Governing: {analysis.governingSource}</Text>
-                {analysis.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
-                {analysis.overriddenSources?.length ? (
-                  <Text>Superseded: {analysis.overriddenSources.join(', ')}</Text>
+                    ))}
+                  </Inline>
+                ) : analysis?.governingSource ? (
+                  <Inline space="space.050">
+                    <Lozenge appearance="success">{analysis.governingSource} (Governing)</Lozenge>
+                  </Inline>
                 ) : null}
-                {analysis.verifiedCitations?.map((citation) => (
-                  <Text key={citation.marker}>
-                    [{citation.marker}] {citation.title} ({citation.sourceType === 'jira'
-                      ? `Jira ${citation.issueKey}`
-                      : `Confluence v${citation.versionNumber}`})
-                  </Text>
-                ))}
-              </Stack>
-            </SectionMessage>
-          ) : null}
 
-          {analysis?.discrepancy?.hasEquivalence && analysis.discrepancy.summary ? (
-            <SectionMessage appearance="information" title="Unit Equivalence">
-              <Text>{analysis.discrepancy.summary}</Text>
-            </SectionMessage>
-          ) : null}
-
-          {analysis?.discrepancy?.hasDiscrepancy && analysis.discrepancy.rows?.length ? (
-            <SectionMessage appearance="warning" title="Detected Value Discrepancy">
-              <Stack space="space.100">
-                <DynamicTable
-                  head={{
-                    cells: [
-                      { key: 'source', content: 'Source' },
-                      { key: 'value', content: 'Value' },
-                      { key: 'ver', content: 'Version/Ref' },
-                      { key: 'gov', content: 'Governing?' },
-                    ],
-                  }}
-                  rows={analysis.discrepancy.rows.map((row, idx) => ({
-                    key: `${row.reference}-${idx}`,
-                    cells: [
-                      { key: 'source', content: <Text>{row.reference}</Text> },
-                      {
-                        key: 'value',
-                        content: <Text>{row.convertedValue ? `${row.value} (${row.convertedValue})` : row.value}</Text>,
-                      },
-                      { key: 'ver', content: <Text>{row.versionOrDate}</Text> },
-                      {
-                        key: 'gov',
-                        content: row.governing
-                          ? <Lozenge appearance="success">Governing</Lozenge>
-                          : <Text>No</Text>,
-                      },
-                    ],
-                  }))}
-                />
-                <HorizontalBarChart
-                  title="Extracted Values to Scale"
-                  data={analysis.discrepancy.rows.map((row) => ({
-                    label: `${row.reference} (${row.value})`,
-                    value: row.normalized,
-                    role: row.governing ? 'Governing' : 'Conflicting',
-                  }))}
-                  xAccessor="label"
-                  yAccessor="value"
-                  colorAccessor="role"
-                  height={220}
-                  hideMenu
-                />
-                {analysis.discrepancy.summary ? <Text>{analysis.discrepancy.summary}</Text> : null}
-              </Stack>
-            </SectionMessage>
-          ) : null}
-
-          {data?.relatedWork && (data.relatedWork.relatedIssues?.length || data.relatedWork.relatedPages?.length || data.relatedWork.contributors?.length || data.relatedWork.twgActiveWork?.length) ? (
-            <SectionMessage appearance="information" title="Related Work (Teamwork Graph Provenance)">
-              <Stack space="space.050">
-                <Text>{data.relatedWork.note}</Text>
-                {data.relatedWork.twgSharedProjects?.length ? (
-                  <Text>
-                    Teamwork Graph shared projects: {data.relatedWork.twgSharedProjects.join(', ')}
-                  </Text>
-                ) : null}
-                {(data.relatedWork.twgActiveWork ?? []).map((item) => (
-                  <Text key={`twg-${item.key}`}>
-                    [Teamwork Graph] <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
-                  </Text>
-                ))}
-                {(data.relatedWork.relatedIssues ?? []).map((item) => (
-                  <Text key={item.key}>
-                    [Jira Link] <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
-                  </Text>
-                ))}
-                {(data.relatedWork.relatedPages ?? []).map((page) => (
-                  <Text key={page.url}>
-                    [Jira Remote Link] <Link href={page.url}>{page.title}</Link>
-                  </Text>
-                ))}
-                {(data.relatedWork.contributors ?? []).map((person) => (
-                  <Text key={`${person.accountId}-${person.role}`}>
-                    {person.role}: {person.displayName}
-                  </Text>
-                ))}
-              </Stack>
-            </SectionMessage>
-          ) : null}
-
-          {analysis?.matchedPrecedents?.filter((p) => !dismissedPrecedents.includes(p.issueKey)).length ? (
-            <SectionMessage appearance="discovery" title="Similar Approved Rulings (Review Before Reusing)">
-              <Stack space="space.100">
-                {analysis.matchedPrecedents
-                  .filter((p) => !dismissedPrecedents.includes(p.issueKey))
-                  .map((precedent) => (
-                    <Stack key={precedent.issueKey} space="space.050">
-                      <Inline space="space.100">
-                        <Link href={`/browse/${precedent.issueKey}`}>{precedent.issueKey}</Link>
-                        {precedent.stale ? (
-                          <Lozenge appearance="moved">Source updated since this ruling</Lozenge>
+                {(awaitingReview || publishing) && (analysis?.draft || analysis?.pendingOfficialReply) ? (
+                  <Box xcss={reviewCardStyle}>
+                    <Stack space="space.100">
+                      <Inline spread="space-between">
+                        <Heading size="small">Human Review & Official Reply</Heading>
+                        {analysis?.draftMode ? (
+                          <Lozenge appearance={analysis.draftMode === 'llm-cited' ? 'success' : 'default'}>
+                            {analysis.draftMode === 'llm-cited'
+                              ? `Forge LLM (Claude) + Verified (${analysis.tokensUsed ?? 0} tok)`
+                              : analysis.draftMode === 'cached'
+                                ? 'Cached + Verified'
+                                : 'Extractive + Verified'}
+                          </Lozenge>
                         ) : null}
                       </Inline>
-                      <Text>{precedent.answer}</Text>
-                      <Text>
-                        Approved by: {precedent.approvedBy ?? 'Reviewer'} | Date: {precedent.approvedAt ?? '—'}
-                      </Text>
-                      <Text>{precedent.reviewNote}</Text>
-                      <Button
-                        appearance="subtle"
-                        onClick={() => setDismissedPrecedents((prev) => [...prev, precedent.issueKey])}
-                      >
-                        Dismiss Suggestion
-                      </Button>
+                      <Text>Auto-filled from verified citations. Edit if needed (re-verified on publish), then approve & publish.</Text>
+                      {data?.unrestrictedApprovalMode ? (
+                        <SectionMessage appearance="warning" title="Open Reviewer Mode">
+                          <Text>No coordinatorGroup or reviewerGroup is configured in Settings; any user with Jira Assign permission can self-assign and approve.</Text>
+                        </SectionMessage>
+                      ) : null}
+                      <TextArea
+                        label={publishing ? 'Saved official reply (resume publishing)' : 'Verified draft (edit before publishing)'}
+                        value={draftEdit}
+                        isDisabled={publishing}
+                        onChange={(event) => {
+                          setDraftEdit(event.target.value);
+                          setVerifyPreview(null);
+                        }}
+                        minimumRows={4}
+                      />
+                      {verifyPreview ? (
+                        <SectionMessage appearance={verifyPreview.verified ? 'success' : 'error'}>
+                          <Text>{verifyPreview.summary}</Text>
+                        </SectionMessage>
+                      ) : null}
+                      {!publishing && typeof analysis?.draft === 'string' && draftEdit.trim() !== analysis.draft.trim() ? (
+                        <Textfield
+                          label="Override reason (required if edited numbers are not in a cited source)"
+                          value={overrideReason}
+                          onChange={(event) => setOverrideReason(event.target.value)}
+                          placeholder="Explain why an edited measurement differs from cited text..."
+                        />
+                      ) : null}
+                      <ButtonGroup>
+                        {!publishing ? (
+                          <Button isDisabled={busy || !draftEdit.trim()} onClick={handleVerifyEditNow}>
+                            Verify Edit Now
+                          </Button>
+                        ) : null}
+                        <Button
+                          appearance="primary"
+                          isDisabled={busy || !draftEdit.trim() || data?.canApprove !== true}
+                          onClick={handleApproveAndPublish}
+                        >
+                          {busy ? 'Publishing...' : publishing ? 'Resume Publish' : 'Approve & Publish Official Reply'}
+                        </Button>
+                      </ButtonGroup>
+                      {data?.canApprove !== true ? (
+                        <Text>Only the assigned reviewer can publish this official reply.</Text>
+                      ) : null}
                     </Stack>
-                  ))}
-              </Stack>
-            </SectionMessage>
-          ) : null}
-
-          {analysis?.suggestedReviewer ? (
-            <SectionMessage appearance="information" title="Suggested Reviewer">
-              <Stack space="space.100">
-                <Text>
-                  Reviewer: {analysis.suggestedReviewer.displayName} (
-                  {analysis.suggestedReviewer.source === 'teamwork-graph'
-                    ? 'Teamwork Graph'
-                    : 'Jira history (graph returned no data)'}
-                  )
-                </Text>
-                {analysis.suggestedReviewer.reasons?.map((reason, index) => (
-                  <Text key={index}>• {reason}</Text>
-                ))}
-                {!isReplied && !publishing ? (
-                  <ButtonGroup>
-                    <Button isDisabled={busy} onClick={handleAssignReviewer}>
-                      {analysis.assignedReviewer?.accountId === analysis.suggestedReviewer.accountId
-                        ? 'Assigned to Reviewer'
-                        : 'Assign Reviewer'}
-                    </Button>
-                    <Button appearance="subtle" isDisabled={busy} onClick={handleSuggestReviewer}>
-                      Re-check Routing
-                    </Button>
-                  </ButtonGroup>
+                  </Box>
                 ) : null}
-              </Stack>
-            </SectionMessage>
-          ) : awaitingReview ? (
-            <Button isDisabled={busy} onClick={handleSuggestReviewer}>
-              {busy ? 'Routing...' : 'Suggest Reviewer'}
-            </Button>
-          ) : null}
 
-          {(awaitingReview || publishing) && (analysis?.draft || analysis?.pendingOfficialReply) ? (
-            <Box xcss={reviewCardStyle}>
-              <Stack space="space.100">
-                <Inline spread="space-between">
-                  <Heading size="small">Human Review & Official Reply</Heading>
-                  {analysis?.draftMode ? (
-                    <Lozenge appearance={analysis.draftMode === 'llm-cited' ? 'success' : 'default'}>
-                      {analysis.draftMode === 'llm-cited'
-                        ? `Forge LLM (${analysis.tokensUsed ?? 0} tok)`
-                        : analysis.draftMode === 'cached'
-                          ? 'Cached Draft'
-                          : 'Extractive Fallback'}
-                    </Lozenge>
-                  ) : null}
-                </Inline>
-                <Text>Auto-filled from verified citations. Edit if needed (re-verified on publish), then approve & publish.</Text>
-                {data?.unrestrictedApprovalMode ? (
-                  <SectionMessage appearance="warning" title="Open Reviewer Mode">
-                    <Text>No coordinatorGroup or reviewerGroup is configured in Settings; any user with Jira Assign permission can self-assign and approve.</Text>
+                {isReplied && analysis?.officialReply ? (
+                  <SectionMessage appearance="success" title="Published Official Reply">
+                    <Stack space="space.100">
+                      <Text>{analysis.officialReply}</Text>
+                      {analysis.approvedAt ? (
+                        <Text>Approved and published at {analysis.approvedAt}</Text>
+                      ) : null}
+                      <Inline space="space.100" alignBlock="center">
+                        {analysis.decisionLogPageUrl ? (
+                          <Link href={analysis.decisionLogPageUrl}>
+                            View in Confluence Decision Register
+                          </Link>
+                        ) : (
+                          <Button isDisabled={busy} onClick={handlePublishToConfluence}>
+                            {busy ? 'Logging...' : 'Log Ruling to Confluence'}
+                          </Button>
+                        )}
+                      </Inline>
+                      <Frame resource="rfi-report-frame" />
+                    </Stack>
                   </SectionMessage>
                 ) : null}
-                <TextArea
-                  label={publishing ? 'Saved official reply (resume publishing)' : 'Verified draft (edit before publishing)'}
-                  value={draftEdit}
-                  isDisabled={publishing}
-                  onChange={(event) => setDraftEdit(event.target.value)}
-                  minimumRows={4}
-                />
-                {!publishing && typeof analysis?.draft === 'string' && draftEdit.trim() !== analysis.draft.trim() ? (
-                  <Textfield
-                    label="Override reason (required if edited numbers are not in a cited source)"
-                    value={overrideReason}
-                    onChange={(event) => setOverrideReason(event.target.value)}
-                    placeholder="Explain why an edited measurement differs from cited text..."
-                  />
-                ) : null}
-                <Button
-                  appearance="primary"
-                  isDisabled={busy || !draftEdit.trim() || data?.canApprove !== true}
-                  onClick={handleApproveAndPublish}
-                >
-                  {busy ? 'Publishing...' : publishing ? 'Resume Publish' : 'Approve & Publish Official Reply'}
-                </Button>
-                {data?.canApprove !== true ? (
-                  <Text>Only the assigned reviewer can publish this official reply.</Text>
-                ) : null}
               </Stack>
-            </Box>
-          ) : null}
+            </TabPanel>
 
-          {isReplied && analysis?.officialReply ? (
-            <SectionMessage appearance="success" title="Published Official Reply">
-              <Stack space="space.100">
-                <Text>{analysis.officialReply}</Text>
-                {analysis.approvedAt ? (
-                  <Text>Approved and published at {analysis.approvedAt}</Text>
+            <TabPanel>
+              <Stack space="space.150">
+                {(analysis?.unverifiedDrawings?.length || analysis?.pdfParseSummary) ? (
+                  <SectionMessage appearance="warning" title="Verification Scope">
+                    <Stack space="space.050">
+                      {(analysis?.pdfParseSummary?.parsedFiles ?? []).length > 0 ? (
+                        <Text>
+                          Parsed vector PDF text from: {analysis.pdfParseSummary.parsedFiles.join(', ')}. Non-text CAD/raster drawings are not parsed.
+                        </Text>
+                      ) : null}
+                      {(analysis?.pdfParseSummary?.scannedFiles ?? []).length > 0 ? (
+                        <Text>
+                          Attached PDF(s) {analysis.pdfParseSummary.scannedFiles.join(', ')} contain no extractable text (scanned/raster); verify manually.
+                        </Text>
+                      ) : null}
+                      {(analysis?.unverifiedDrawings ?? []).map((item) => (
+                        <Text key={item.drawing}>{item.note}</Text>
+                      ))}
+                    </Stack>
+                  </SectionMessage>
                 ) : null}
-                <Frame resource="rfi-report-frame" />
+
+                {analysis?.evidenceRows?.length ? (
+                  <SectionMessage appearance="information" title="Evidence Stack">
+                    <Stack space="space.100">
+                      <DynamicTable
+                        head={{
+                          cells: [
+                            { key: 'type', content: 'Type' },
+                            { key: 'ref', content: 'Reference' },
+                            { key: 'ver', content: 'Version' },
+                            { key: 'val', content: 'Extracted Value' },
+                            { key: 'status', content: 'Authority' },
+                          ],
+                        }}
+                        rows={analysis.evidenceRows.map((row) => ({
+                          key: row.marker,
+                          cells: [
+                            { key: 'type', content: <Text>{row.type}</Text> },
+                            {
+                              key: 'ref',
+                              content: row.restricted ? (
+                                <Text>restricted source</Text>
+                              ) : row.href ? (
+                                <Link href={row.href}>
+                                  {row.isOverridden ? <Strike>{row.reference}</Strike> : row.reference}
+                                </Link>
+                              ) : (
+                                <Text>{row.isOverridden ? <Strike>{row.reference}</Strike> : row.reference}</Text>
+                              ),
+                            },
+                            { key: 'ver', content: <Text>{row.versionOrDate}</Text> },
+                            {
+                              key: 'val',
+                              content: <Text>{row.isOverridden ? <Strike>{row.extractedValue}</Strike> : row.extractedValue}</Text>,
+                            },
+                            {
+                              key: 'status',
+                              content: row.restricted ? (
+                                <Lozenge appearance="removed">Restricted Source</Lozenge>
+                              ) : row.isGoverning ? (
+                                <Lozenge appearance="success">Governing</Lozenge>
+                              ) : (
+                                <Lozenge appearance="default">Superseded</Lozenge>
+                              ),
+                            },
+                          ],
+                        }))}
+                      />
+                      {analysis.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
+                    </Stack>
+                  </SectionMessage>
+                ) : analysis?.governingSource ? (
+                  <SectionMessage appearance="information" title="Governing Authority & Citations">
+                    <Stack space="space.050">
+                      <Text>Governing: {analysis.governingSource}</Text>
+                      {analysis.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
+                      {analysis.overriddenSources?.length ? (
+                        <Text>Superseded: {analysis.overriddenSources.join(', ')}</Text>
+                      ) : null}
+                      {analysis.verifiedCitations?.map((citation) => (
+                        <Text key={citation.marker}>
+                          [{citation.marker}] {citation.title} ({citation.sourceType === 'jira'
+                            ? `Jira ${citation.issueKey}`
+                            : `Confluence v${citation.versionNumber}`})
+                        </Text>
+                      ))}
+                    </Stack>
+                  </SectionMessage>
+                ) : null}
+
+                {analysis?.discrepancy?.hasEquivalence && analysis.discrepancy.summary ? (
+                  <SectionMessage appearance="information" title="Unit Equivalence">
+                    <Text>{analysis.discrepancy.summary}</Text>
+                  </SectionMessage>
+                ) : null}
+
+                {analysis?.discrepancy?.hasDiscrepancy && analysis.discrepancy.rows?.length ? (
+                  <SectionMessage appearance="warning" title="Detected Value Discrepancy">
+                    <Stack space="space.100">
+                      <DynamicTable
+                        head={{
+                          cells: [
+                            { key: 'source', content: 'Source' },
+                            { key: 'value', content: 'Value' },
+                            { key: 'ver', content: 'Version/Ref' },
+                            { key: 'gov', content: 'Governing?' },
+                          ],
+                        }}
+                        rows={analysis.discrepancy.rows.map((row, idx) => ({
+                          key: `${row.reference}-${idx}`,
+                          cells: [
+                            { key: 'source', content: <Text>{row.reference}</Text> },
+                            {
+                              key: 'value',
+                              content: <Text>{row.convertedValue ? `${row.value} (${row.convertedValue})` : row.value}</Text>,
+                            },
+                            { key: 'ver', content: <Text>{row.versionOrDate}</Text> },
+                            {
+                              key: 'gov',
+                              content: row.governing
+                                ? <Lozenge appearance="success">Governing</Lozenge>
+                                : <Text>No</Text>,
+                            },
+                          ],
+                        }))}
+                      />
+                      <HorizontalBarChart
+                        title="Extracted Values to Scale"
+                        data={analysis.discrepancy.rows.map((row) => ({
+                          label: `${row.reference} (${row.value})`,
+                          value: row.normalized,
+                          role: row.governing ? 'Governing' : 'Conflicting',
+                        }))}
+                        xAccessor="label"
+                        yAccessor="value"
+                        colorAccessor="role"
+                        height={220}
+                        hideMenu
+                      />
+                      {analysis.discrepancy.summary ? <Text>{analysis.discrepancy.summary}</Text> : null}
+                    </Stack>
+                  </SectionMessage>
+                ) : null}
               </Stack>
-            </SectionMessage>
-          ) : null}
+            </TabPanel>
+
+            <TabPanel>
+              <Stack space="space.150">
+                {data?.relatedWork && (data.relatedWork.relatedIssues?.length || data.relatedWork.relatedPages?.length || data.relatedWork.contributors?.length || data.relatedWork.twgActiveWork?.length) ? (
+                  <SectionMessage appearance="information" title="Related Work (Teamwork Graph Provenance)">
+                    <Stack space="space.050">
+                      <Text>{data.relatedWork.note}</Text>
+                      {data.relatedWork.twgSharedProjects?.length ? (
+                        <Text>
+                          Teamwork Graph shared projects: {data.relatedWork.twgSharedProjects.join(', ')}
+                        </Text>
+                      ) : null}
+                      {(data.relatedWork.twgActiveWork ?? []).map((item) => (
+                        <Text key={`twg-${item.key}`}>
+                          [Teamwork Graph] <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
+                        </Text>
+                      ))}
+                      {(data.relatedWork.relatedIssues ?? []).map((item) => (
+                        <Text key={item.key}>
+                          [Jira Link] <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
+                        </Text>
+                      ))}
+                      {(data.relatedWork.relatedPages ?? []).map((page) => (
+                        <Text key={page.url}>
+                          [Jira Remote Link] <Link href={page.url}>{page.title}</Link>
+                        </Text>
+                      ))}
+                      {(data.relatedWork.contributors ?? []).map((person) => (
+                        <Text key={`${person.accountId}-${person.role}`}>
+                          {person.role}: {person.displayName}
+                        </Text>
+                      ))}
+                    </Stack>
+                  </SectionMessage>
+                ) : null}
+
+                {analysis?.suggestedReviewer ? (
+                  <SectionMessage appearance="information" title="Suggested Reviewer">
+                    <Stack space="space.100">
+                      <Text>
+                        Reviewer: {analysis.suggestedReviewer.displayName} (
+                        {analysis.suggestedReviewer.source === 'teamwork-graph'
+                          ? 'Teamwork Graph'
+                          : 'Jira history (graph returned no data)'}
+                        )
+                      </Text>
+                      {analysis.suggestedReviewer.reasons?.map((reason, index) => (
+                        <Text key={index}>• {reason}</Text>
+                      ))}
+                      {!isReplied && !publishing ? (
+                        <ButtonGroup>
+                          <Button isDisabled={busy} onClick={handleAssignReviewer}>
+                            {analysis.assignedReviewer?.accountId === analysis.suggestedReviewer.accountId
+                              ? 'Assigned to Reviewer'
+                              : 'Assign Reviewer'}
+                          </Button>
+                          <Button appearance="subtle" isDisabled={busy} onClick={handleSuggestReviewer}>
+                            Re-check Routing
+                          </Button>
+                        </ButtonGroup>
+                      ) : null}
+                    </Stack>
+                  </SectionMessage>
+                ) : awaitingReview ? (
+                  <Button isDisabled={busy} onClick={handleSuggestReviewer}>
+                    {busy ? 'Routing...' : 'Suggest Reviewer'}
+                  </Button>
+                ) : null}
+
+                {analysis?.matchedPrecedents?.filter((p) => !dismissedPrecedents.includes(p.issueKey)).length ? (
+                  <SectionMessage appearance="discovery" title="Similar Approved Rulings (Review Before Reusing)">
+                    <Stack space="space.100">
+                      {analysis.matchedPrecedents
+                        .filter((p) => !dismissedPrecedents.includes(p.issueKey))
+                        .map((precedent) => (
+                          <Stack key={precedent.issueKey} space="space.050">
+                            <Inline space="space.100">
+                              <Link href={`/browse/${precedent.issueKey}`}>{precedent.issueKey}</Link>
+                              {precedent.stale ? (
+                                <Lozenge appearance="moved">Source updated since this ruling</Lozenge>
+                              ) : null}
+                            </Inline>
+                            <Text>{precedent.answer}</Text>
+                            <Text>
+                              Approved by: {precedent.approvedBy ?? 'Reviewer'} | Date: {precedent.approvedAt ?? '—'}
+                            </Text>
+                            <Text>{precedent.reviewNote}</Text>
+                            <ButtonGroup>
+                              {!precedent.stale && awaitingReview ? (
+                                <Button
+                                  appearance="subtle"
+                                  isDisabled={busy}
+                                  onClick={() => handleCitePrecedent(precedent)}
+                                >
+                                  Cite Precedent in Draft
+                                </Button>
+                              ) : null}
+                              <Button
+                                appearance="subtle"
+                                onClick={() => setDismissedPrecedents((prev) => [...prev, precedent.issueKey])}
+                              >
+                                Dismiss Suggestion
+                              </Button>
+                            </ButtonGroup>
+                          </Stack>
+                        ))}
+                    </Stack>
+                  </SectionMessage>
+                ) : null}
+
+                {data?.clockEvents?.length ? (
+                  <SectionMessage appearance="information" title="Contract Clock Timeline">
+                    <Stack space="space.050">
+                      {data.clockEvents.map((ev, idx) => (
+                        <Text key={`${ev.type}-${idx}`}>
+                          • {ev.type} at {ev.at}{ev.details?.reason ? ` (${ev.details.reason})` : ''}
+                        </Text>
+                      ))}
+                    </Stack>
+                  </SectionMessage>
+                ) : null}
+              </Stack>
+            </TabPanel>
+          </Tabs>
         </Stack>
       ) : data ? (
         <Text>{data.note ?? 'Not yet analyzed — run Analyze RFI.'}</Text>

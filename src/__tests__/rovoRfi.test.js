@@ -30,7 +30,7 @@ import api from '@forge/api';
 import { getRfiRecord, listCitations, listClockEvents, listRfiRecords } from '../services/rfiStore';
 import { getRfiProperty } from '../services/rfiProperty';
 import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
-import { analyzeRfi, draftRfiAnswer, getRfiContext, searchRfis } from '../rovo-rfi';
+import { analyzeRfi, draftRfiAnswer, getRfiContext, searchRfis, verifyRfiDraft } from '../rovo-rfi';
 
 describe('draftRfiAnswer', () => {
   const requestJira = jest.fn();
@@ -184,5 +184,48 @@ describe('draftRfiAnswer', () => {
     expect(enqueueIssueAnalysis).toHaveBeenCalledWith('CLSD-102', { force: false, userId: 'user-1' });
     expect(result).toMatchObject({ queued: true, issueKey: 'CLSD-102', jobId: 'job-1' });
     expect(result.note).toContain('Only the assigned human reviewer can approve and publish');
+  });
+
+  it('fact-checks candidate reply text via verifyRfiDraft without publishing', async () => {
+    requestJira.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        key: 'CLSD-102',
+        fields: {
+          summary: '[RFI-7] Slab thickness',
+          status: { name: 'In Progress' },
+          issuetype: { name: 'Task' },
+          project: { key: 'CLSD' },
+          labels: ['plumbline-sample'],
+        },
+      }),
+    });
+    getRfiRecord.mockResolvedValueOnce({
+      issue_key: 'CLSD-102',
+      status: 'awaiting_review',
+      analysis: {
+        verifiedCitations: [{
+          marker: 'SPEC-03-30-00',
+          sourceType: 'confluence',
+          pageId: 'p-1',
+          pageTitle: 'Spec Book',
+          versionNumber: 2,
+          sectionNumber: '03 30 00',
+          text: 'Typical Level 3 floor slabs are 225 mm thick.',
+        }],
+      },
+    });
+    api.asUser.mockReturnValue({
+      requestJira,
+      requestConfluence: jest.fn().mockResolvedValue({ ok: true, status: 200 }),
+    });
+
+    const bad = await verifyRfiDraft({
+      issueKey: 'CLSD-102',
+      candidateText: 'Use a 25 mm slab [SPEC-03-30-00].',
+    });
+    expect(bad.verified).toBe(false);
+    expect(bad.summary).toContain('Blocked');
   });
 });

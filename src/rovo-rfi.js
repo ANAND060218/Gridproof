@@ -16,6 +16,7 @@ import { enqueueIssueAnalysis } from './services/rfiAnalysisQueue';
 import { isRfiIssue } from './services/rfiAnalysisEngine';
 import { redactInaccessibleConfluenceData } from './services/confluenceAccess';
 import { getRelatedWorkForIssue } from './services/teamworkGraphContext';
+import { findSupersededValueConflicts, verifyDraftCitations } from './services/citationVerifier';
 
 const MAX_RESULTS = 25;
 const MAX_SEARCH_CANDIDATES = 100;
@@ -400,6 +401,82 @@ export async function checkRulingFreshness(payload = {}) {
       note: staleCount > 0
         ? `${staleCount} similar approved ruling(s) cite an older specification version; review before reusing.`
         : 'No stale ruling conflicts detected for this RFI.',
+    };
+  });
+}
+
+export async function verifyRfiDraft(payload = {}) {
+  return withTelemetry('verify-rfi-draft', async () => {
+    const { issueKey, candidateText } = payload;
+    if (typeof candidateText !== 'string' || !candidateText.trim()) {
+      throw new Error('Provide non-empty candidateText to verify against the RFI citations.');
+    }
+    const context = await getVisibleRfiContext(issueKey);
+    const analysis = context.record?.analysis;
+    if (!analysis) {
+      return {
+        issueKey: context.issue.issueKey,
+        verified: false,
+        verifiedCount: 0,
+        flaggedCount: 1,
+        summary: 'No stored analysis exists for this RFI yet; run analyze-rfi first.',
+        conflicts: [],
+        unverifiedSentences: [],
+      };
+    }
+
+    const config = normalizeConfig((await getAppSettings?.()) ?? {});
+    const conflicts = findSupersededValueConflicts(candidateText, analysis.discrepancy, {
+      units: config.units,
+      decimalSeparator: config.decimalSeparator,
+    });
+    if (conflicts.length > 0) {
+      return {
+        issueKey: context.issue.issueKey,
+        verified: false,
+        verifiedCount: 0,
+        flaggedCount: conflicts.length,
+        summary: `Blocked: "${conflicts[0].overridden}" is superseded by governing "${conflicts[0].governing}".`,
+        conflicts,
+        unverifiedSentences: [],
+      };
+    }
+
+    const sources = [
+      ...(analysis.verifiedCitations ?? []),
+      ...(context.citations ?? []),
+    ].filter((s) => s && typeof s.text === 'string' && s.text.length > 0)
+      .map((s) => ({
+        ...s,
+        marker: s.marker ?? s.id ?? `SPEC-${String(s.sectionNumber ?? '').replace(/\s+/g, '-')}`,
+      }));
+
+    if (sources.length === 0) {
+      return {
+        issueKey: context.issue.issueKey,
+        verified: false,
+        verifiedCount: 0,
+        flaggedCount: 1,
+        summary: 'No accessible verified citations are available to check this draft.',
+        conflicts: [],
+        unverifiedSentences: [],
+      };
+    }
+
+    const check = verifyDraftCitations(candidateText, sources, {
+      units: config.units,
+      decimalSeparator: config.decimalSeparator,
+    });
+    return {
+      issueKey: context.issue.issueKey,
+      verified: check.verified,
+      verifiedCount: check.verifiedCount,
+      flaggedCount: check.flaggedCount,
+      summary: check.verified
+        ? `Verified: ${check.verifiedCount}/${check.verifiedCount} sentence(s) matched cited sources.`
+        : `Blocked: ${check.unverifiedSentences.map((u) => u.reason).join(' ')}`,
+      conflicts: [],
+      unverifiedSentences: check.unverifiedSentences,
     };
   });
 }

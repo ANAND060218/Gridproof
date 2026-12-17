@@ -401,4 +401,77 @@ describe('Jira issue panel resolver identity', () => {
       payload: { officialReply: 'Use 25 mm slab thickness [SPEC-03-30-00].' },
     })).rejects.toThrow('Edited reply failed citation verification');
   });
+
+  it('returns live verification preview status via verifyDraftPreview without publishing', async () => {
+    getRfiRecord.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: {
+        discrepancy: {
+          detected: true,
+          rows: [
+            { source: 'CO-04', value: '250 mm', isGoverning: true },
+            { source: '03 30 00', value: '225 mm', isGoverning: false },
+          ],
+        },
+        verifiedCitations: [{
+          marker: 'CLSD-16',
+          sourceType: 'jira',
+          issueKey: 'CLSD-16',
+          title: 'CO-04',
+          text: 'Use a 250 mm slab.',
+        }],
+      },
+    });
+
+    const blocked = await handler.verifyDraftPreview({
+      context: { accountId: 'reviewer-1', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Use a 225 mm slab [CLSD-16].' },
+    });
+    expect(blocked.verified).toBe(false);
+    expect(blocked.summary).toContain('Blocked');
+
+    const ok = await handler.verifyDraftPreview({
+      context: { accountId: 'reviewer-1', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Use a 250 mm slab [CLSD-16].' },
+    });
+    expect(ok.verified).toBe(true);
+    expect(ok.summary).toContain('Verified');
+  });
+
+  it('logs an approved ruling to the Confluence Decision Register via publishRulingToConfluence', async () => {
+    getRfiRecord.mockResolvedValue({
+      status: 'replied',
+      analysis: {
+        governingSource: 'CO-04',
+        officialReply: 'Use a 250 mm slab [CLSD-16].',
+        approvedByName: 'Kevin Campbell',
+        approvedAt: '2026-12-17T10:00:00Z',
+        specPageTitle: 'Spec Book',
+        specVersion: 2,
+      },
+    });
+    getAppSettings.mockResolvedValue({ targetSpaceId: 'space-1' });
+    const requestConfluence = jest.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ results: [] }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'reg-1', _links: { webui: '/pages/reg-1' } }),
+      });
+    api.asUser.mockReturnValue({ requestConfluence });
+
+    const res = await handler.publishRulingToConfluence({
+      context: { accountId: 'reviewer-1', extension: { issue: { key: 'CLSD-17' } } },
+    });
+
+    expect(res).toEqual({
+      logged: true,
+      pageId: 'reg-1',
+      pageUrl: '/wiki/pages/reg-1',
+      title: 'gridproof RFI Decision Register',
+    });
+    expect(saveRfiAnalysis).toHaveBeenCalledWith(expect.objectContaining({
+      issueKey: 'CLSD-17',
+      analysis: expect.objectContaining({ decisionLogPageId: 'reg-1' }),
+    }));
+  });
 });

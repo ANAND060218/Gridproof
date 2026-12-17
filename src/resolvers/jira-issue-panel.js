@@ -758,4 +758,249 @@ resolver.define('approveAndPublishRfi', async (req) => {
   };
 });
 
+resolver.define('verifyDraftPreview', async (req) => {
+  const issueKey = getIssueKey(req);
+  const accountId = req?.context?.accountId;
+  const candidate = typeof req?.payload?.officialReply === 'string' ? req.payload.officialReply.trim() : '';
+  if (!candidate) {
+    return {
+      verified: false,
+      verifiedCount: 0,
+      flaggedCount: 1,
+      summary: 'Enter reply text to verify.',
+      reasons: ['Reply text is empty.'],
+    };
+  }
+
+  await ensureRfiSchema();
+  const [record, configRaw, storedCitations] = await Promise.all([
+    getRfiRecord(issueKey),
+    getAppSettings(),
+    typeof listCitations === 'function' ? listCitations(issueKey) : Promise.resolve([]),
+  ]);
+  if (!record?.analysis) {
+    return {
+      verified: false,
+      verifiedCount: 0,
+      flaggedCount: 1,
+      summary: 'Analyze this RFI before verifying edits.',
+      reasons: ['No analysis record found.'],
+    };
+  }
+  const config = normalizeConfig(configRaw);
+  const conflicts = findSupersededValueConflicts(candidate, record.analysis?.discrepancy, {
+    units: config.units,
+    decimalSeparator: config.decimalSeparator,
+  });
+  if (conflicts.length > 0) {
+    const first = conflicts[0];
+    return {
+      verified: false,
+      verifiedCount: 0,
+      flaggedCount: conflicts.length,
+      summary: `Blocked — "${first.overridden}" is superseded by governing "${first.governing}".`,
+      reasons: conflicts.map((c) => `Superseded value ${c.overridden} used instead of governing ${c.governing}.`),
+    };
+  }
+
+  const rawSources = [
+    ...(record.analysis?.verifiedCitations ?? []),
+    ...(Array.isArray(storedCitations) ? storedCitations : []),
+  ];
+  const verificationSources = [...new Map(
+    rawSources
+      .filter((item) => item && typeof item.text === 'string' && item.text.length > 0)
+      .map((item) => [item.marker ?? item.id ?? `${item.pageId}:${item.sectionNumber}`, {
+        ...item,
+        marker: item.marker ?? item.id ?? `SPEC-${String(item.sectionNumber ?? '').replace(/\s+/g, '-')}`,
+      }]),
+  ).values()];
+
+  if (verificationSources.length === 0) {
+    return {
+      verified: true,
+      verifiedCount: 0,
+      flaggedCount: 0,
+      summary: 'No numeric/section citations to check.',
+      reasons: [],
+    };
+  }
+
+  const check = verifyDraftCitations(candidate, verificationSources, {
+    units: config.units,
+    decimalSeparator: config.decimalSeparator,
+  });
+  if (!check.verified) {
+    const reasons = check.unverifiedSentences.map((u) => u.reason);
+    return {
+      verified: false,
+      verifiedCount: check.verifiedCount,
+      flaggedCount: check.flaggedCount,
+      summary: `Blocked — ${reasons[0] ?? 'Unverified claim detected.'}`,
+      reasons,
+    };
+  }
+
+  return {
+    verified: true,
+    verifiedCount: check.verifiedCount,
+    flaggedCount: 0,
+    summary: `Verified — ${check.verifiedCount}/${check.verifiedCount} sentence(s) matched.`,
+    reasons: [],
+  };
+});
+
+resolver.define('publishRulingToConfluence', async (req) => {
+  const issueKey = getIssueKey(req);
+  const accountId = req?.context?.accountId;
+  if (!accountId) {
+    throw new Error('A signed-in user is required to log a ruling to Confluence.');
+  }
+
+  await ensureRfiSchema();
+  const [record, configRaw] = await Promise.all([getRfiRecord(issueKey), getAppSettings()]);
+  if (record?.status !== 'replied' || !record?.analysis?.officialReply) {
+    throw new Error('Approve and publish this RFI before logging its ruling to Confluence.');
+  }
+  if (record.analysis?.decisionLogPageUrl) {
+    return {
+      alreadyLogged: true,
+      pageId: record.analysis.decisionLogPageId,
+      pageUrl: record.analysis.decisionLogPageUrl,
+      title: 'gridproof RFI Decision Register',
+    };
+  }
+
+  const config = normalizeConfig(configRaw);
+  let spaceId = config.targetSpaceId ?? config.specSpaces?.[0] ?? null;
+  if (!spaceId && record.analysis?.specPageId) {
+    const specRes = await api.asUser(accountId).requestConfluence(
+      route`/wiki/api/v2/pages/${record.analysis.specPageId}`,
+    );
+    if (specRes.ok) {
+      const specPage = await specRes.json();
+      spaceId = specPage?.spaceId ?? null;
+    }
+  }
+  if (!spaceId) {
+    throw new Error('Configure a Target Confluence Space in Settings before logging rulings to Confluence.');
+  }
+
+  const registerTitle = 'gridproof RFI Decision Register';
+  const entryNodes = [
+    {
+      type: 'heading',
+      attrs: { level: 3 },
+      content: [{ type: 'text', text: `${issueKey} — ${record.analysis.governingSource ?? 'Approved RFI Ruling'}` }],
+    },
+    {
+      type: 'paragraph',
+      content: [{
+        type: 'text',
+        text: `Approved by ${record.analysis.approvedByName ?? record.analysis.approvedBy ?? 'Reviewer'} at ${record.analysis.approvedAt ?? new Date().toISOString()} | Spec: ${record.analysis.specPageTitle ?? 'N/A'}${record.analysis.specVersion ? ` (v${record.analysis.specVersion})` : ''}`,
+      }],
+    },
+    {
+      type: 'paragraph',
+      content: [{ type: 'text', text: record.analysis.officialReply }],
+    },
+  ];
+
+  const findRes = await api.asUser(accountId).requestConfluence(
+    route`/wiki/api/v2/pages?space-id=${spaceId}&title=${registerTitle}&limit=1&body-format=atlas_doc_format`,
+  );
+  if (!findRes.ok) {
+    const details = await findRes.text();
+    throw new Error(`Checking Confluence Decision Register failed with HTTP ${findRes.status}${details ? `: ${details}` : '.'}`);
+  }
+  const found = await findRes.json();
+  const existingPage = found?.results?.[0] ?? null;
+
+  let savedPage = null;
+  if (existingPage) {
+    const rawBody = existingPage.body?.atlas_doc_format?.value ?? existingPage.body?.atlas_doc_format;
+    const parsed = typeof rawBody === 'string' ? JSON.parse(rawBody) : (rawBody ?? { type: 'doc', version: 1, content: [] });
+    const nextDoc = {
+      type: 'doc',
+      version: 1,
+      content: [...(Array.isArray(parsed.content) ? parsed.content : []), ...entryNodes],
+    };
+    const putRes = await api.asUser(accountId).requestConfluence(
+      route`/wiki/api/v2/pages/${existingPage.id}`,
+      {
+        method: 'PUT',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: existingPage.id,
+          status: 'current',
+          title: existingPage.title ?? registerTitle,
+          spaceId: String(spaceId),
+          body: { representation: 'atlas_doc_format', value: JSON.stringify(nextDoc) },
+          version: {
+            number: Number(existingPage.version?.number ?? 1) + 1,
+            message: `Logged approved ruling for ${issueKey}`,
+          },
+        }),
+      },
+    );
+    if (!putRes.ok) {
+      const details = await putRes.text();
+      throw new Error(`Updating Confluence Decision Register failed with HTTP ${putRes.status}${details ? `: ${details}` : '.'}`);
+    }
+    savedPage = await putRes.json();
+  } else {
+    const introDoc = {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Approved construction RFI rulings logged from gridproof for bidirectional traceability.' }],
+        },
+        ...entryNodes,
+      ],
+    };
+    const postRes = await api.asUser(accountId).requestConfluence(
+      route`/wiki/api/v2/pages`,
+      {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          spaceId: String(spaceId),
+          status: 'current',
+          title: registerTitle,
+          body: { representation: 'atlas_doc_format', value: JSON.stringify(introDoc) },
+        }),
+      },
+    );
+    if (!postRes.ok) {
+      const details = await postRes.text();
+      throw new Error(`Creating Confluence Decision Register failed with HTTP ${postRes.status}${details ? `: ${details}` : '.'}`);
+    }
+    savedPage = await postRes.json();
+  }
+
+  const pageId = String(savedPage?.id ?? existingPage?.id ?? '');
+  const webui = savedPage?._links?.webui ?? existingPage?._links?.webui ?? `/wiki/pages/viewpage.action?pageId=${pageId}`;
+  const pageUrl = webui.startsWith('/') ? (webui.startsWith('/wiki') ? webui : `/wiki${webui}`) : webui;
+
+  await saveRfiAnalysis({
+    issueKey,
+    status: record.status,
+    analysis: {
+      ...record.analysis,
+      decisionLogPageId: pageId,
+      decisionLogPageUrl: pageUrl,
+    },
+  });
+  await syncRfiProperty(issueKey, accountId).catch(() => {});
+
+  return {
+    logged: true,
+    pageId,
+    pageUrl,
+    title: registerTitle,
+  };
+});
+
 export const handler = resolver.getDefinitions();

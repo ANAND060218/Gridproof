@@ -2,38 +2,38 @@
 
 Target runtime: **4 minutes 30 seconds**.
 
-## 0:00 – 0:25 | Problem & Setup
-- **Show**: Open Jira **Apps > gridproof (Global page) > Target Project & Sample**.
-- **Voiceover**: Construction RFIs stall field crews when drawings, specs, and approved change orders disagree. gridproof runs natively inside Jira and Confluence—no external servers or third-party AI keys.
-- **Click**: Show **Sample loaded** (15 historical RFIs, v2 Confluence spec book, approved `CO-04`, overdue `awaiting_review` RFI, and open `[RFI-7]`).
+## 0:00 – 0:25 | The RFI-7 Crisis (*in media res*)
+- **Show**: Open `[RFI-7] Drawing S-204 slab thickness discrepancy` directly in Jira.
+- **Voiceover**: A crew is waiting on a concrete pour—Drawing S-204 says `200 mm`, Spec `03 30 00` says `225 mm`, and the location was omitted. gridproof runs natively inside Jira and Confluence—zero external servers.
+- **Highlight**: Show **Awaiting Clarification** and the paused **Contract Clock**.
 
-## 0:25 – 0:45 | Raise / Open the RFI
-- **Show**: Open `[RFI-7] Drawing S-204 slab thickness discrepancy` in Jira (or submit via JSM portal).
-- **Point out**: The question reports a `200 mm` slab on Drawing S-204 vs `225 mm` in Spec `03 30 00`, with location intentionally omitted.
-- **Click**: Expand **gridproof RFI Desk** in the issue panel; show **Awaiting Clarification** and the paused **Contract Clock**.
+## 0:25 – 1:15 | Clarify, Analyze, Evidence Stack & Chart
+- **Click**: Enter `Level 3 Server Room, Grid B4` and click **Submit Clarification**.
+- **Show**: Contract clock resumes; panel updates to **Awaiting Human Review** with `Cost Impact`, `Schedule Impact`, and the **Visual Precedence Strip** (`CO-04 (Governing) > Spec 03 30 00 (Superseded)`).
+- **Click**: **Evidence & Chart** tab:
+  1. **Evidence Stack**: `CO-04` (**Governing**) vs `03 30 00 gridproof Sample Spec Book` (`v2`, **Superseded** with strikethrough and direct Confluence link).
+  2. **Detected Value Discrepancy + `HorizontalBarChart`**: Comparing `200 mm` (RFI), `225 mm` (Spec v2), and `250 mm` (`CO-04`, **Governing**).
+  3. **Verification Scope**: Honest notice that Drawing S-204 (`200 mm`) was reported in text only.
 
-## 0:45 – 1:45 | Clarify, Analyze, Evidence Stack & Discrepancy
-- **Click**: Enter `Level 3 Server Room, Grid B4` in the clarification field and click **Submit Clarification**.
-- **Show**: Contract clock resumes; status polls to **Awaiting Human Review** (`structural`, `urgency: medium`, `Cost Impact`, `Schedule Impact`).
-- **Highlight**:
-  1. **Evidence Stack**: `CLSD-45` (`CO-04`, **Governing**) vs `03 30 00 gridproof Sample Spec Book` (`v2`, **Superseded** with strikethrough and direct Confluence version link).
-  2. **Detected Value Discrepancy**: Side-by-side table comparing `200 mm` (RFI), `225 mm` (Spec v2), and `250 mm` (`CO-04`, **Governing**).
-  3. **Verification Scope**: Honest notice that Drawing S-204 (`200 mm`) was reported in text only and not independently verified against a drawing file.
+## 1:15 – 2:15 | Hallucination Catch, Reviewer Sign-Off, Confluence Log & PDF Report
+- **Click**: **Context & Routing** tab -> show **Related Work (Teamwork Graph Provenance)** and **Suggested Reviewer** (**Kevin Campbell** via Teamwork Graph workload & domain familiarity) -> click **Assign Reviewer**.
+- **Click**: **Sign-Off & Draft** tab -> deliberately edit `250 mm` to `25 mm` (or `225 mm`) and click **Verify Edit Now** (and/or **Approve & Publish Official Reply**) -> **watch the red Hallucination Guard block it live**.
+- **Click**: Revert to `250 mm`, click **Verify Edit Now** (green `Verified` pill), then click **Approve & Publish Official Reply**.
+- **Click**: Click **Log Ruling to Confluence** (appends to `gridproof RFI Decision Register`) and click **Download Audit Report (.pdf)** to flash the formatted PDF deliverable.
 
-## 1:45 – 2:30 | Reviewer Suggestion, Approval & Public Reply
-- **Show**: **Suggested Reviewer** shows **Kevin Campbell** via **Teamwork Graph** (`Handled 2 similar structural RFI(s) in CLSD. Workload (Teamwork Graph): 0 open item(s)`), with bot accounts filtered out.
-- **Click**: **Assign Reviewer**, review/edit the cited draft, and click **Approve & Publish Official Reply**.
-- **Show**: Status transitions to **Official Reply Published**, Contract Clock updates to **closed**, and reload Jira **Comments** to show the public official reply + internal citation audit comment.
+## 2:15 – 2:55 | Confluence Spec Byline & Proactive Stale-Ruling Alert
+- **Show**: Open the **gridproof Sample Spec Book** Confluence page and click **gridproof Spec Citations** byline.
+- **Highlight**: Shows citing Jira RFIs (permission-filtered per user) and **Re-check Affected RFIs**.
+- **Click/Show**: Edit & publish a minor spec change (or show an existing stale ruling alert) -> `avi:confluence:updated:page` automatically flags affected RFIs with an internal JSM alert comment.
 
-## 2:30 – 3:15 | Global RFI Log, Spec Hotspots & Audit Export
-- **Click**: Open **Apps > gridproof (Global page) > RFI Log**.
-- **Show**: `[RFI-7]` now shows **Replied / Closed**, alongside the overdue **8d Overdue** RFI. Click **Export Audit CSV** to show the copyable audit trail.
-- **Click**: **Spec Hotspots** tab -> show **Create Design Task** button for sections generating recurring RFIs.
+## 2:55 – 3:40 | Global KPI Desk, Spec Hotspots & Design Tasks
+- **Click**: Open **Apps > gridproof RFI Desk** (Global page).
+- **Show**: Top-level KPI cards (**Open RFIs**, **Overdue / Due Soon**, **Stale Rulings Flagged**, **Verification Pass Rate**), RFI Log table, and **Spec Hotspots** tab -> **Create Design Task**.
 
-## 3:15 – 4:05 | Rovo Chat & External MCP Client
-- **Show**: Open **Rovo Chat**, select **RFI Desk**, and ask: *"What is the status and governing source for `<RFI-7 key>`?"* Show Rovo citing the exact key and governing source without claiming to have sent an answer.
-- **Show**: In an external MCP client (Claude Desktop / VS Code Copilot), call `get-rfi-context` for `<RFI-7 key>` and show the same verified citations and closed clock returned over `rovo:mcp`.
+## 3:40 – 4:15 | Rovo Chat & External MCP Client
+- **Show**: Open **Ask Rovo -> gridproof RFI Desk** beside an RFI and use a conversation starter: *"Check RFI-7 for conflicting slab dimensions and stale Confluence rulings."*
+- **Show**: Call `get-rfi-context` or `verify-rfi-draft` over `rovo:mcp` to demonstrate deterministic fact-checking from external MCP clients.
 
-## 4:05 – 4:30 | Architecture & Honest Limitations
-- **Show**: Architecture slide (`docs/ARCHITECTURE.md`).
-- **Voiceover**: Every read runs as the signed-in user, every citation is pinned to a Confluence page version, and deterministic extractive drafting runs with zero external APIs. Limitations: drawing PDFs are not OCR-parsed (flagged honestly in Verification Scope), and live Forge LLM drafting is disabled by default in favor of deterministic citations.
+## 4:15 – 4:30 | Health Check & Honest Limitations
+- **Show**: Briefly flash **Target Project & Sample -> Run Health Check** (all green `OK`) and Architecture diagram (`docs/ARCHITECTURE.md`).
+- **Voiceover**: Every read runs as the signed-in user, every citation is pinned to a Confluence version, and deterministic verification runs with zero external APIs. Limitations: raster/CAD drawings are not OCR-parsed and are flagged honestly in Verification Scope.
