@@ -1,8 +1,39 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
 import { ensureRfiSchema, listAllCitations, listApprovedRulings } from '../services/rfiStore';
+import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
 
 const resolver = new Resolver();
+
+async function filterVisibleJiraKeys(keys, userId) {
+  const uniqueKeys = [...new Set((keys ?? []).filter((k) => typeof k === 'string' && /^[A-Z][A-Z0-9_]+-\d+$/i.test(k)))];
+  if (uniqueKeys.length === 0) {
+    return { visibleKeys: [], restrictedCount: 0, incomplete: false };
+  }
+  if (!userId) {
+    return { visibleKeys: [], restrictedCount: uniqueKeys.length, incomplete: true };
+  }
+
+  try {
+    const jql = `key in (${uniqueKeys.map((k) => `"${k}"`).join(', ')})`;
+    const response = await api.asUser(userId).requestJira(
+      route`/rest/api/3/search/jql?jql=${jql}&maxResults=${uniqueKeys.length}&fields=project`,
+    );
+    if (!response.ok) {
+      return { visibleKeys: [], restrictedCount: uniqueKeys.length, incomplete: true };
+    }
+    const result = await response.json();
+    const visibleSet = new Set((result?.issues ?? []).map((issue) => issue.key).filter(Boolean));
+    const visibleKeys = uniqueKeys.filter((key) => visibleSet.has(key));
+    return {
+      visibleKeys,
+      restrictedCount: uniqueKeys.length - visibleKeys.length,
+      incomplete: false,
+    };
+  } catch {
+    return { visibleKeys: [], restrictedCount: uniqueKeys.length, incomplete: true };
+  }
+}
 
 resolver.define('getConfluenceSpecBylineData', async (req) => {
   const pageId = req?.context?.extension?.content?.id
@@ -17,6 +48,8 @@ resolver.define('getConfluenceSpecBylineData', async (req) => {
       citationCount: 0,
       rulingCount: 0,
       staleRulingCount: 0,
+      restrictedRfiCount: 0,
+      accessCheckIncomplete: false,
       currentVersion: null,
     };
   }
@@ -43,19 +76,65 @@ resolver.define('getConfluenceSpecBylineData', async (req) => {
   }
 
   const pageCitations = citations.filter((c) => String(c.pageId) === pageId);
-  const citingRfiKeys = [...new Set(pageCitations.map((c) => c.issueKey).filter(Boolean))];
+  const allCitationKeys = [...new Set(pageCitations.map((c) => c.issueKey).filter(Boolean))];
   const pageRulings = rulings.filter((r) => String(r.sourcePageId ?? '') === pageId);
+  const allKeys = [...new Set([...allCitationKeys, ...pageRulings.map((r) => r.issueKey).filter(Boolean)])];
+
+  const { visibleKeys, restrictedCount, incomplete } = await filterVisibleJiraKeys(allKeys, userId);
+  const visibleSet = new Set(visibleKeys);
+  const visibleCitingKeys = allCitationKeys.filter((k) => visibleSet.has(k));
+  const visibleRulings = pageRulings.filter((r) => visibleSet.has(r.issueKey));
+
   const staleRulingCount = currentVersion
-    ? pageRulings.filter((r) => Number(r.sourceVersion ?? 0) > 0 && Number(r.sourceVersion) < Number(currentVersion)).length
+    ? visibleRulings.filter((r) => Number(r.sourceVersion ?? 0) > 0 && Number(r.sourceVersion) < Number(currentVersion)).length
     : 0;
 
   return {
     pageId,
     currentVersion,
-    citingRfiKeys,
-    citationCount: citingRfiKeys.length,
-    rulingCount: pageRulings.length,
+    citingRfiKeys: visibleCitingKeys,
+    citationCount: visibleCitingKeys.length,
+    rulingCount: visibleRulings.length,
     staleRulingCount,
+    restrictedRfiCount: restrictedCount,
+    accessCheckIncomplete: incomplete,
+  };
+});
+
+resolver.define('recheckAffectedRfis', async (req) => {
+  const pageId = req?.context?.extension?.content?.id
+    ? String(req.context.extension.content.id)
+    : null;
+  const userId = req?.context?.accountId;
+  if (!pageId || !userId) {
+    throw new Error('A signed-in Confluence/Jira user and page context are required to re-check RFIs.');
+  }
+
+  await ensureRfiSchema();
+  const citations = await listAllCitations(100);
+  const allCitationKeys = [...new Set(
+    citations
+      .filter((c) => String(c.pageId) === pageId)
+      .map((c) => c.issueKey)
+      .filter(Boolean),
+  )];
+  const { visibleKeys } = await filterVisibleJiraKeys(allCitationKeys, userId);
+
+  const queuedKeys = [];
+  let skippedCount = 0;
+  for (const key of visibleKeys.slice(0, 25)) {
+    const res = await enqueueIssueAnalysis(key, { force: true, userId });
+    if (res?.queued) {
+      queuedKeys.push(key);
+    } else {
+      skippedCount += 1;
+    }
+  }
+
+  return {
+    queuedCount: queuedKeys.length,
+    skippedCount,
+    queuedKeys,
   };
 });
 

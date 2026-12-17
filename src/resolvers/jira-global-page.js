@@ -281,7 +281,7 @@ resolver.define('runHealthCheck', async (req) => {
       ? userId
       : `ari:cloud:identity::user/${userId}`;
     const response = await api.asUser(userId).requestTeamworkGraph(
-      `query plumbline_health { atlassianUserAssignedJiraWorkItems(userId: ${JSON.stringify(userAri)}, first: 1) { edges { node { ... on JiraWorkItem { id } } } } }`,
+      `query gridproof_health { atlassianUserAssignedJiraWorkItems(userId: ${JSON.stringify(userAri)}, first: 1) { edges { node { ... on JiraWorkItem { id } } } } }`,
     );
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);

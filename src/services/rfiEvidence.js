@@ -17,19 +17,63 @@ const STOP_WORDS = new Set([
   'spec', 'that', 'the', 'their', 'this', 'which', 'with', 'would',
 ]);
 
+const CONSTRUCTION_SYNONYMS = {
+  rebar: ['reinforcement', 'reinforcing', 'steel'],
+  reinforcement: ['rebar', 'reinforcing'],
+  reinforcing: ['rebar', 'reinforcement'],
+  slab: ['deck', 'concrete', 'floor'],
+  deck: ['slab', 'concrete'],
+  sleeve: ['penetration', 'opening', 'conduit'],
+  penetration: ['sleeve', 'opening', 'firestop'],
+  opening: ['sleeve', 'penetration'],
+  firestop: ['firestopping', 'sealant', 'rated', 'penetration'],
+  firestopping: ['firestop', 'sealant', 'rated'],
+  sealant: ['firestop', 'firestopping', 'caulk'],
+  compressive: ['strength', 'mpa', 'psi', 'concrete'],
+  strength: ['compressive', 'mpa', 'psi'],
+  conduit: ['raceway', 'pipe', 'sleeve'],
+  hvac: ['mechanical', 'duct', 'ductwork'],
+  mechanical: ['hvac', 'duct', 'piping'],
+  anchor: ['bolt', 'fastener', 'embed'],
+  bolt: ['anchor', 'fastener'],
+};
+
 function getTerms(text) {
   return [...new Set((text.toLowerCase().match(/[a-z0-9-]+/g) ?? [])
     .filter((term) => term.length > 2 && !STOP_WORDS.has(term)))];
 }
 
 function rankSections(questionText, sections) {
+  if (!Array.isArray(sections) || sections.length === 0) {
+    return [];
+  }
   const terms = getTerms(questionText);
-  return sections.map((section) => {
-    const text = section.text.toLowerCase();
-    return {
-      section,
-      score: terms.reduce((score, term) => score + (text.includes(term) ? 1 : 0), 0),
-    };
+  const qSections = new Set(
+    [...String(questionText ?? '').matchAll(/\b(\d{2}\s\d{2}\s\d{2})\b/g)].map((m) => m[1]),
+  );
+  const lowerTexts = sections.map((s) => `${s.sectionNumber ?? ''} ${s.title ?? ''} ${s.text ?? ''}`.toLowerCase());
+  const totalDocs = sections.length;
+
+  const idfFor = (term) => {
+    const df = lowerTexts.reduce((count, text) => count + (text.includes(term) ? 1 : 0), 0);
+    return Math.log(1 + (totalDocs - df + 0.5) / (df + 0.5));
+  };
+
+  return sections.map((section, idx) => {
+    const text = lowerTexts[idx];
+    let score = qSections.has(section.sectionNumber) ? 5 : 0;
+    for (const term of terms) {
+      if (text.includes(term)) {
+        score += idfFor(term);
+      } else {
+        const syns = CONSTRUCTION_SYNONYMS[term] ?? [];
+        const matchedSyn = syns.find((syn) => text.includes(syn));
+        if (matchedSyn) {
+          score += 0.7 * idfFor(matchedSyn);
+        }
+      }
+    }
+    return { section, score };
   })
     .filter(({ score }) => score > 0)
     .sort((left, right) => right.score - left.score)

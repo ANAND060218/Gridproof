@@ -230,6 +230,8 @@ modules:
       timeoutSeconds: 120
     - key: due-soon-reminder
       handler: services/dueSoonReminder.runDueSoonReminders
+    - key: spec-page-updated
+      handler: services/specUpdateHandler.handleConfluencePageUpdated
   scheduledTrigger:
     - key: due-soon-reminder-trigger
       function: due-soon-reminder
@@ -251,6 +253,10 @@ modules:
       function: enqueue-rfi-analysis
       events:
         - avi:jira:created:issue
+    - key: spec-page-updated-trigger
+      function: spec-page-updated
+      events:
+        - avi:confluence:updated:page
 permissions:
   scopes:
     "read:graph:issue:jira": {}
@@ -263,6 +269,7 @@ permissions:
       allowImpersonation: true
     "read:page:confluence":
       allowImpersonation: true
+    "read:confluence-content.summary": {}
     "read:space:confluence":
       allowImpersonation: true
     "write:page:confluence":

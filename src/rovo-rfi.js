@@ -243,7 +243,7 @@ export async function searchRfis(payload = {}) {
         inaccessibleCount > 0
           ? 'Some stored records were omitted because the current user cannot access those Jira issues.'
           : null,
-        'Search checks up to 25 recent Jira candidates and returns at most 10 visible matches.',
+        'Search checks up to 100 recent Jira candidates and returns at most 25 visible matches.',
       ].filter(Boolean).join(' '),
     };
   });

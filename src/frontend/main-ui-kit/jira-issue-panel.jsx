@@ -556,24 +556,29 @@ const App = () => {
             <SectionMessage appearance="information" title="Related Work (Teamwork Graph Provenance)">
               <Stack space="space.050">
                 <Text>{data.relatedWork.note}</Text>
+                {data.relatedWork.twgSharedProjects?.length ? (
+                  <Text>
+                    Teamwork Graph shared projects: {data.relatedWork.twgSharedProjects.join(', ')}
+                  </Text>
+                ) : null}
+                {(data.relatedWork.twgActiveWork ?? []).map((item) => (
+                  <Text key={`twg-${item.key}`}>
+                    [Teamwork Graph] <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
+                  </Text>
+                ))}
                 {(data.relatedWork.relatedIssues ?? []).map((item) => (
                   <Text key={item.key}>
-                    Linked Jira issue: <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
+                    [Jira Link] <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
                   </Text>
                 ))}
                 {(data.relatedWork.relatedPages ?? []).map((page) => (
                   <Text key={page.url}>
-                    Linked Confluence page: <Link href={page.url}>{page.title}</Link>
+                    [Jira Remote Link] <Link href={page.url}>{page.title}</Link>
                   </Text>
                 ))}
                 {(data.relatedWork.contributors ?? []).map((person) => (
                   <Text key={`${person.accountId}-${person.role}`}>
                     {person.role}: {person.displayName}
-                  </Text>
-                ))}
-                {(data.relatedWork.twgActiveWork ?? []).map((item) => (
-                  <Text key={`twg-${item.key}`}>
-                    Teamwork Graph active item: <Link href={`/browse/${item.key}`}>{item.key}</Link> — {item.summary} ({item.status})
                   </Text>
                 ))}
               </Stack>

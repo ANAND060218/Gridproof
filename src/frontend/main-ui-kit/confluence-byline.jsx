@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
+  Button,
   Heading,
   Inline,
   Link,
@@ -14,12 +15,35 @@ import { invoke } from '@forge/bridge';
 function ConfluenceBylineApp() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const loadData = () => invoke('getConfluenceSpecBylineData')
+    .then(setData)
+    .catch((err) => setError(err.message));
 
   useEffect(() => {
-    invoke('getConfluenceSpecBylineData')
-      .then(setData)
-      .catch((err) => setError(err.message));
+    loadData();
   }, []);
+
+  const handleRecheck = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await invoke('recheckAffectedRfis');
+      setNotice(
+        res.queuedCount > 0
+          ? `Queued re-analysis for ${res.queuedCount} RFI(s): ${res.queuedKeys.join(', ')}.`
+          : `No RFIs were re-queued (${res.skippedCount ?? 0} already published or locked).`,
+      );
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (error) {
     return (
@@ -36,6 +60,11 @@ function ConfluenceBylineApp() {
   return (
     <Stack space="space.150">
       <Heading size="small">gridproof — Specification Citations</Heading>
+      {notice ? (
+        <SectionMessage appearance="success">
+          <Text>{notice}</Text>
+        </SectionMessage>
+      ) : null}
       <Inline space="space.100">
         <Lozenge appearance="inprogress">
           {data.citationCount} RFI(s) cite this page
@@ -56,17 +85,28 @@ function ConfluenceBylineApp() {
         </SectionMessage>
       ) : null}
 
+      {data.restrictedRfiCount > 0 ? (
+        <SectionMessage appearance="information" title="Restricted Jira RFIs hidden">
+          <Text>
+            {data.restrictedRfiCount} additional citing RFI(s) are in Jira projects you do not have permission to view{data.accessCheckIncomplete ? ' (access check incomplete)' : ''}.
+          </Text>
+        </SectionMessage>
+      ) : null}
+
       {data.citingRfiKeys?.length > 0 ? (
-        <Stack space="space.050">
+        <Stack space="space.100">
           <Text>Cited by Jira RFIs:</Text>
           {data.citingRfiKeys.map((key) => (
             <Link key={key} href={`/browse/${key}`}>
               {key}
             </Link>
           ))}
+          <Button appearance="primary" isDisabled={busy} onClick={handleRecheck}>
+            {busy ? 'Queuing re-check...' : 'Re-check Affected RFIs'}
+          </Button>
         </Stack>
       ) : (
-        <Text>No analyzed Jira RFIs currently cite this Confluence page.</Text>
+        <Text>No accessible analyzed Jira RFIs currently cite this Confluence page.</Text>
       )}
     </Stack>
   );

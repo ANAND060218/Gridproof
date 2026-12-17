@@ -389,7 +389,7 @@ const App = () => {
           {summary.notFoundOrHiddenCount > 0 ? (
             <SectionMessage appearance="information">
               <Text>
-                Jira returned HTTP 404 for {summary.notFoundOrHiddenCount} stored RFI issue(s). Jira may use 404 for deleted issues or issues hidden by permissions, so Plumbline retains their records and does not label them as permission failures.
+                Jira returned HTTP 404 for {summary.notFoundOrHiddenCount} stored RFI issue(s). Jira may use 404 for deleted issues or issues hidden by permissions, so gridproof retains their records and does not label them as permission failures.
               </Text>
             </SectionMessage>
           ) : null}

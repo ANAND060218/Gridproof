@@ -64,7 +64,7 @@ flowchart LR
 ---
 
 ## Evaluation Benchmark & Tests
-- **Unit & Integration Tests:** `npm test` → **28 suites, 115 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
+- **Unit & Integration Tests:** `npm test` → **31 suites, 125 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
 - **Independent Labelled Benchmark:** **27 / 27 (100.0%)** accuracy; Citation Verifier confusion matrix (12 positive/negative cases): **TP=5, TN=7, FP=0, FN=0 (100.0% precision, 100.0% recall)** (see [docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - **Lint:** `forge lint` passes with 0 errors.
 

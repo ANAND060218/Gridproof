@@ -6,6 +6,51 @@ function toUserAri(accountId) {
     : `ari:cloud:identity::user/${accountId}`;
 }
 
+async function queryContributorGraphWork(accountId, userId) {
+  const userAri = toUserAri(accountId);
+  const query = `
+    query gridproof_contributorWork {
+      atlassianUserAssignedJiraWorkItems(userId: ${JSON.stringify(userAri)}, first: 15) {
+        edges {
+          node {
+            ... on JiraWorkItem {
+              id
+              key
+              summary
+              status {
+                name
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+  const response = await api.asUser(userId).requestTeamworkGraph(query);
+  if (!response.ok) {
+    return { ok: false, error: `Teamwork Graph returned HTTP ${response.status}.`, items: [] };
+  }
+  const result = await response.json();
+  const edges = result?.data?.atlassianUserAssignedJiraWorkItems?.edges;
+  if (!Array.isArray(edges)) {
+    return {
+      ok: false,
+      error: result?.errors?.[0]?.message ?? 'Teamwork Graph returned no work items.',
+      items: [],
+    };
+  }
+  const items = edges
+    .map((e) => e?.node)
+    .filter((node) => node?.key)
+    .map((node) => ({
+      key: node.key,
+      summary: node.summary ?? '',
+      status: node.status?.name ?? 'Unknown',
+      source: 'Teamwork Graph',
+    }));
+  return { ok: true, error: result?.errors?.[0]?.message ?? null, items };
+}
+
 export async function getRelatedWorkForIssue({
   issueKey,
   userId = null,
@@ -19,13 +64,14 @@ export async function getRelatedWorkForIssue({
       relatedPages: [],
       contributors: [],
       twgActiveWork: [],
+      twgSharedProjects: [],
     };
   }
 
   const relatedIssues = [];
   const relatedPages = [];
   const contributors = [];
-  const twgActiveWork = [];
+  const twgMap = new Map();
   let twgError = null;
   let graphOk = false;
 
@@ -88,69 +134,45 @@ export async function getRelatedWorkForIssue({
     // Keep partial Jira context
   }
 
-  // Query real Teamwork Graph curated endpoint for the primary contributor's cross-project work items
-  const targetAccountId = assigneeAccountId ?? reporterAccountId ?? userId;
-  if (targetAccountId) {
-    const userAri = toUserAri(targetAccountId);
-    const query = `
-      query gridproof_contributorWork {
-        atlassianUserAssignedJiraWorkItems(userId: ${JSON.stringify(userAri)}, first: 10) {
-          edges {
-            node {
-              ... on JiraWorkItem {
-                id
-                key
-                summary
-                status {
-                  name
-                }
-              }
-            }
-          }
-        }
-      }
-    `;
+  // Query Teamwork Graph for both Assignee and Reporter (multi-contributor cross-project provenance)
+  const targetAccounts = [...new Set([assigneeAccountId, reporterAccountId, userId].filter(Boolean))].slice(0, 2);
+  for (const acctId of targetAccounts) {
     try {
-      const response = await api.asUser(userId).requestTeamworkGraph(query);
-      if (!response.ok) {
-        twgError = `Teamwork Graph returned HTTP ${response.status}.`;
-      } else {
-        const result = await response.json();
-        const edges = result?.data?.atlassianUserAssignedJiraWorkItems?.edges;
-        if (!Array.isArray(edges)) {
-          twgError = result?.errors?.[0]?.message ?? 'Teamwork Graph returned no work items.';
-        } else {
-          graphOk = true;
-          for (const edge of edges) {
-            const node = edge?.node;
-            if (node?.key && node.key !== issueKey) {
-              twgActiveWork.push({
-                key: node.key,
-                summary: node.summary ?? '',
-                status: node.status?.name ?? 'Unknown',
-                source: 'Teamwork Graph',
-              });
-            }
-          }
-          if (result?.errors?.length) {
-            twgError = result.errors[0]?.message ?? null;
+      const res = await queryContributorGraphWork(acctId, userId);
+      if (res.ok) {
+        graphOk = true;
+        for (const item of res.items) {
+          if (item.key !== issueKey && !twgMap.has(item.key)) {
+            twgMap.set(item.key, item);
           }
         }
+      } else if (!twgError && res.error) {
+        twgError = res.error;
       }
     } catch (err) {
-      twgError = `Teamwork Graph request failed: ${err.message}`;
+      if (!twgError) {
+        twgError = `Teamwork Graph request failed: ${err.message}`;
+      }
     }
   }
+
+  const twgActiveWork = [...twgMap.values()].slice(0, 12);
+  const twgSharedProjects = [...new Set(
+    twgActiveWork
+      .map((item) => item.key.split('-')[0])
+      .filter(Boolean),
+  )];
 
   return {
     source: graphOk ? 'teamwork-graph' : 'jira-only',
     incomplete: !graphOk,
     note: graphOk
-      ? 'Contributor workload & cross-project items retrieved from Teamwork Graph (provenance only, not citation evidence).'
+      ? `Teamwork Graph verified ${twgActiveWork.length} cross-project item(s) across ${twgSharedProjects.length || 1} project(s) for issue contributors.`
       : `Teamwork Graph unavailable (${twgError ?? 'no data'}); showing Jira issue links & people only.`,
     relatedIssues,
     relatedPages,
     contributors,
     twgActiveWork,
+    twgSharedProjects,
   };
 }

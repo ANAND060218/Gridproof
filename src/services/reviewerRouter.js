@@ -44,15 +44,17 @@ function toUserAri(accountId) {
     : `ari:cloud:identity::user/${accountId}`;
 }
 
-async function queryTeamworkGraphOpenWork(accountId, userId) {
+async function queryTeamworkGraphOpenWork(accountId, userId, { discipline = 'unclassified', projectKey = null } = {}) {
   const userAri = toUserAri(accountId);
   const query = `
-    query plumbline_reviewerWorkload {
+    query gridproof_reviewerWorkload {
       atlassianUserAssignedJiraWorkItems(userId: ${JSON.stringify(userAri)}, first: 25) {
         edges {
           node {
             ... on JiraWorkItem {
               id
+              key
+              summary
               status {
                 name
               }
@@ -67,23 +69,29 @@ async function queryTeamworkGraphOpenWork(accountId, userId) {
     const response = await api.asUser(userId).requestTeamworkGraph(query);
     if (!response.ok) {
       console.log(`[gridproof TWG] HTTP ${response.status} for ${accountId}; falling back to Jira history.`);
-      return { ok: false, openWorkCount: null, reason: `HTTP ${response.status}` };
+      return { ok: false, openWorkCount: null, twgDomainHits: 0, reason: `HTTP ${response.status}` };
     }
     const result = await response.json();
-    if (result.errors?.length || !Array.isArray(result.data?.atlassianUserAssignedJiraWorkItems?.edges)) {
+    const edges = result?.data?.atlassianUserAssignedJiraWorkItems?.edges;
+    if (!Array.isArray(edges)) {
       console.log(`[gridproof TWG] GraphQL error/empty for ${accountId}; falling back to Jira history.`);
-      return { ok: false, openWorkCount: null, reason: 'GraphQL error or invalid shape' };
+      return { ok: false, openWorkCount: null, twgDomainHits: 0, reason: 'GraphQL error or invalid shape' };
     }
-    const edges = result.data.atlassianUserAssignedJiraWorkItems.edges;
     const openWorkCount = edges.filter(({ node }) => {
       const statusName = node?.status?.name ?? '';
       return !/^(done|closed|resolved|approved)$/i.test(statusName);
     }).length;
-    console.log(`[gridproof TWG] ok for ${accountId}: ${edges.length} items (${openWorkCount} open).`);
-    return { ok: true, openWorkCount, totalEdges: edges.length };
+    const twgDomainHits = edges.filter(({ node }) => {
+      if (!node) return false;
+      const inDiscipline = discipline !== 'unclassified' && matchesDiscipline(node.summary ?? '', discipline);
+      const inProject = projectKey && typeof node.key === 'string' && node.key.toUpperCase().startsWith(`${projectKey.toUpperCase()}-`);
+      return inDiscipline || inProject;
+    }).length;
+    console.log(`[gridproof TWG] ok for ${accountId}: ${edges.length} items (${openWorkCount} open, ${twgDomainHits} domain/project hits).`);
+    return { ok: true, openWorkCount, twgDomainHits, totalEdges: edges.length };
   } catch (error) {
     console.log(`[gridproof TWG] exception for ${accountId}: ${error.message}`);
-    return { ok: false, openWorkCount: null, reason: error.message };
+    return { ok: false, openWorkCount: null, twgDomainHits: 0, reason: error.message };
   }
 }
 
@@ -202,14 +210,15 @@ export async function suggestReviewer({ issueKey, projectKey, discipline, userId
 
   const enriched = await Promise.all(
     candidates.map(async (candidate) => {
-      const twg = await queryTeamworkGraphOpenWork(candidate.accountId, userId);
+      const twg = await queryTeamworkGraphOpenWork(candidate.accountId, userId, { discipline, projectKey });
       const useGraph = twg.ok && twg.totalEdges > 0;
       const openWorkCount = useGraph
         ? twg.openWorkCount
         : await queryJiraOpenWorkFallback(candidate.accountId, userId);
       const source = useGraph ? 'teamwork-graph' : 'jira-history';
       const graphIncomplete = !useGraph;
-      const relevanceScore = candidate.matchedRfis * 3 + candidate.totalRfis;
+      const twgDomainHits = useGraph ? (twg.twgDomainHits ?? 0) : 0;
+      const relevanceScore = candidate.matchedRfis * 3 + candidate.totalRfis + twgDomainHits * 2;
       const workloadPenalty = typeof openWorkCount === 'number' ? openWorkCount : 0;
 
       const reasons = [];
@@ -219,6 +228,9 @@ export async function suggestReviewer({ issueKey, projectKey, discipline, userId
         reasons.push(`Answered ${Math.round(candidate.totalRfis)} earlier RFI(s) in ${projectKey ?? 'Jira'}.`);
       } else {
         reasons.push(`Assignable human member in ${projectKey ?? 'this project'}.`);
+      }
+      if (twgDomainHits > 0) {
+        reasons.push(`Teamwork Graph familiarity: ${twgDomainHits} cross-project ${discipline}/project item(s).`);
       }
 
       if (typeof openWorkCount === 'number') {

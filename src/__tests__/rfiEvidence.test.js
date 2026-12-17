@@ -443,4 +443,37 @@ describe('retrieveRfiEvidence', () => {
     expect(result.analysis.draft).toContain('240 mm');
     expect(result.analysis.precedenceReason).toContain('Addendum governs');
   });
+
+  it('retrieves relevant spec section via construction synonym expansion (rebar -> reinforcement)', async () => {
+    requestJira.mockResolvedValue(response({ issues: [] }));
+    const rebarPage = {
+      id: 'page-rebar',
+      title: 'Structural Spec Book',
+      status: 'current',
+      spaceId: 'space-1',
+      version: { number: 1 },
+      body: {
+        atlas_doc_format: {
+          value: JSON.stringify({
+            type: 'doc',
+            content: [
+              { type: 'heading', content: [{ type: 'text', text: '03 20 00 — Concrete Reinforcing' }] },
+              { type: 'paragraph', content: [{ type: 'text', text: 'Maintain 50 mm minimum cover over reinforcing steel.' }] },
+            ],
+          }),
+        },
+      },
+    };
+    listConfluencePagesInSpace.mockResolvedValueOnce({ pages: [rebarPage], incomplete: false });
+
+    const result = await retrieveRfiEvidence({
+      questionText: 'What cover is required for rebar?',
+      projectKey: 'ENG',
+      config: { specSpaces: ['space-1'] },
+    });
+
+    expect(result.status).toBe('awaiting_review');
+    expect(result.analysis.governingSource).toContain('03 20 00');
+    expect(result.analysis.draft).toContain('50 mm');
+  });
 });
