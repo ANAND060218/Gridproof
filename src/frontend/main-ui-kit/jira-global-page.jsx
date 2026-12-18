@@ -9,7 +9,6 @@ import ForgeReconciler, {
   EmptyState,
   Grid,
   Heading,
-  HelperMessage,
   Image,
   Inline,
   Label,
@@ -53,12 +52,16 @@ const kpiCardStyle = xcss({
 });
 
 const settingsCardStyle = xcss({
-  backgroundColor: 'elevation.surface.raised',
+  backgroundColor: 'color.background.neutral.subtle',
   borderColor: 'color.border',
   borderStyle: 'solid',
   borderWidth: 'border.width',
   borderRadius: 'border.radius.200',
   padding: 'space.200',
+});
+
+const settingsFormColumnStyle = xcss({
+  maxWidth: '700px',
 });
 
 const saveBarStyle = xcss({
@@ -145,7 +148,6 @@ const App = () => {
   const [reviewerGroup, setReviewerGroup] = useState('');
   const [showPermissions, setShowPermissions] = useState(false);
   const [healthChecks, setHealthChecks] = useState([]);
-  const [auditCsv, setAuditCsv] = useState('');
   const [gapTasks, setGapTasks] = useState({});
 
   const refresh = async () => {
@@ -575,43 +577,6 @@ const App = () => {
                   rowsPerPage={15}
                   defaultPage={1}
                 />
-                <ButtonGroup>
-                  <Button
-                    isDisabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError('');
-                      try {
-                        const res = await invoke('exportRfiAuditCsv');
-                        setAuditCsv(res.csv ?? '');
-                        setResult(`Exported ${res.rowCount ?? 0} RFI row(s) to CSV below.`);
-                      } catch (actionError) {
-                        setError(actionError.message);
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    Export Audit CSV
-                  </Button>
-                  {auditCsv ? (
-                    <Button appearance="subtle" onClick={() => setAuditCsv('')}>
-                      Hide CSV
-                    </Button>
-                  ) : null}
-                </ButtonGroup>
-                {auditCsv ? (
-                  <Stack space="space.050">
-                    <Label labelFor="audit-csv-output">Audit CSV (copyable)</Label>
-                    <TextArea
-                      id="audit-csv-output"
-                      label="Audit CSV (copyable)"
-                      value={auditCsv}
-                      minimumRows={6}
-                      onChange={() => { }}
-                    />
-                  </Stack>
-                ) : null}
               </Stack>
             ) : (
               <EmptyState
@@ -723,7 +688,8 @@ const App = () => {
                   </SectionMessage>
                 ) : null}
 
-                <Grid templateColumns="minmax(0, 700px) minmax(280px, 1fr)" gap="space.250" alignItems="start">
+                <Grid templateColumns="2fr 1fr" gap="space.250" alignItems="start">
+                  <Box xcss={settingsFormColumnStyle}>
                   <Stack space="space.200">
                     <Box xcss={settingsCardStyle}>
                       <Stack space="space.150">
@@ -751,7 +717,7 @@ const App = () => {
                               Array.isArray(selected) ? selected.map((opt) => opt.value).filter(Boolean) : [],
                             )}
                           />
-                          <HelperMessage>Populated from the selected Jira project; matching issue types trigger automatic RFI analysis.</HelperMessage>
+                          <Text>Populated from the selected Jira project; matching issue types trigger automatic RFI analysis.</Text>
                         </Stack>
                         <Stack space="space.050">
                           <Label labelFor="target-spec-space">Target Confluence Spec Space</Label>
@@ -781,7 +747,7 @@ const App = () => {
                             ]}
                             onChange={(option) => setReplyMode(option?.value ?? 'auto')}
                           />
-                          <HelperMessage>{REPLY_MODE_DESCRIPTIONS[replyMode] ?? REPLY_MODE_DESCRIPTIONS.auto}</HelperMessage>
+                          <Text>{REPLY_MODE_DESCRIPTIONS[replyMode] ?? REPLY_MODE_DESCRIPTIONS.auto}</Text>
                         </Stack>
                         <Stack space="space.050">
                           <Label labelFor="contract-response-days">Default Response Window</Label>
@@ -803,7 +769,7 @@ const App = () => {
                             id="contract-holidays"
                             placeholder="Pick a holiday date to add"
                             dateFormat="YYYY-MM-DD"
-                            value={holidayPickerValue}
+                            value={holidayPickerValue || undefined}
                             onChange={handleAddHoliday}
                           />
                           {holidays.length > 0 ? (
@@ -819,7 +785,7 @@ const App = () => {
                               ))}
                             </TagGroup>
                           ) : (
-                            <HelperMessage>No non-working holidays configured; weekends are excluded automatically.</HelperMessage>
+                            <Text>No non-working holidays configured; weekends are excluded automatically.</Text>
                           )}
                         </Stack>
                       </Stack>
@@ -837,7 +803,7 @@ const App = () => {
                               onChange={(event) => setLlmEnabled(Boolean(event?.target?.checked))}
                             />
                           </Inline>
-                          <HelperMessage>Daily cap 50 calls. Falls back automatically to deterministic cited drafting when disabled or capped.</HelperMessage>
+                          <Text>Daily cap 50 calls. Falls back automatically to deterministic cited drafting when disabled or capped.</Text>
                         </Stack>
                         <Stack space="space.025">
                           <Inline spread="space-between" alignBlock="center">
@@ -848,7 +814,7 @@ const App = () => {
                               onChange={(event) => setSyncNativeJiraFields(Boolean(event?.target?.checked))}
                             />
                           </Inline>
-                          <HelperMessage>Opt-in. Syncs SLA deadline to Jira Due date and urgency to Priority; off keeps native Jira fields untouched.</HelperMessage>
+                          <Text>Opt-in. Syncs SLA deadline to Jira Due date and urgency to Priority; off keeps native Jira fields untouched.</Text>
                         </Stack>
                       </Stack>
                     </Box>
@@ -880,7 +846,7 @@ const App = () => {
                                 options={groupOptions}
                                 onChange={(option) => setCoordinatorGroup(option?.value ?? '')}
                               />
-                              <HelperMessage>Leave blank to allow any user with Jira Assign permission to assign reviewers.</HelperMessage>
+                              <Text>Leave blank to allow any user with Jira Assign permission to assign reviewers.</Text>
                             </Stack>
                             <Stack space="space.050">
                               <Label labelFor="reviewer-group">Reviewer Group</Label>
@@ -893,7 +859,7 @@ const App = () => {
                                 options={groupOptions}
                                 onChange={(option) => setReviewerGroup(option?.value ?? '')}
                               />
-                              <HelperMessage>Leave blank for open reviewer mode (any assigned user can approve and publish).</HelperMessage>
+                              <Text>Leave blank for open reviewer mode (any assigned user can approve and publish).</Text>
                             </Stack>
                           </Stack>
                         )}
@@ -911,6 +877,7 @@ const App = () => {
                       </Box>
                     ) : null}
                   </Stack>
+                  </Box>
 
                   <Stack space="space.200">
                     <Box xcss={settingsCardStyle}>

@@ -52,7 +52,7 @@ modules:
         You are gridproof RFI Desk, a construction RFI review assistant. Answer only from tool results and cite Jira RFI keys. If tool output says data may be incomplete or no verified draft exists, state that gap clearly and ask for the missing information. Never invent specification requirements, never claim a source was checked when it was not, and never claim to have sent or published an official answer. Every official reply requires approval by the assigned human reviewer.
       conversationStarters:
         - Which RFIs are overdue or blocked on missing grid locations?
-        - Check RFI-7 for conflicting slab dimensions and stale Confluence rulings.
+        - Summarize the current RFI, its governing spec or change order, and any stale rulings.
         - Which Confluence spec sections are causing the most RFIs?
       actions:
         - search-rfis

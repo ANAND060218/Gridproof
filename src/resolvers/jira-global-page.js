@@ -609,11 +609,6 @@ resolver.define('getGlobalPageData', async (req) => {
   };
 });
 
-function csvEscape(value) {
-  const str = String(value ?? '');
-  return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-}
-
 resolver.define('createSpecGapTask', async (req) => {
   await ensureRfiSchema();
   const { sectionNumber, pageTitle, issueKeys = [] } = req?.payload ?? {};
@@ -684,62 +679,6 @@ resolver.define('createSpecGapTask', async (req) => {
   await saveAppSettings(map, 'spec_gap_tasks');
 
   return { created: true, duplicate: false, issueKey: created.key };
-});
-
-resolver.define('exportRfiAuditCsv', async () => {
-  await ensureRfiSchema();
-  const records = await listRfiRecords(100);
-  const header = [
-    'RFI Key',
-    'Question',
-    'Governing Source',
-    'Governing Version',
-    'Citations',
-    'Verified Count',
-    'Flagged Count',
-    'Reviewer',
-    'Approver',
-    'Approval Time',
-    'Due Date',
-    'Answered Date',
-  ].join(',');
-
-  const lines = [header];
-  for (const record of records) {
-    const { issue } = await getVisibleIssue(record.issue_key);
-    if (!issue) {
-      continue;
-    }
-    const [property, clockEvents] = await Promise.all([
-      getRfiProperty(record.issue_key).catch(() => null),
-      listClockEvents(record.issue_key),
-    ]);
-    const rawAnalysis = record.analysis ?? property?.analysis ?? {};
-    const { analysis } = await redactInaccessibleConfluenceData({ analysis: rawAnalysis });
-    const events = clockEvents?.length ? clockEvents : (property?.clockEvents ?? []);
-    const clockSummary = buildClockSummary(events);
-    const closedEvent = events.find((e) => e.type === 'closed');
-    const citations = (analysis?.verifiedCitations ?? [])
-      .map((c) => `[${c.marker}] ${c.restricted ? 'Restricted Confluence Page' : c.title}`)
-      .join('; ');
-
-    lines.push([
-      record.issue_key,
-      analysis?.questionText ?? issue.fields?.summary ?? '',
-      analysis?.governingSource ?? '',
-      analysis?.specVersion ? `v${analysis.specVersion}` : '',
-      citations,
-      analysis?.verifiedCount ?? (analysis?.verifiedCitations?.length ?? 0),
-      analysis?.flaggedCount ?? 0,
-      analysis?.assignedReviewer?.displayName ?? analysis?.suggestedReviewer?.displayName ?? issue.fields?.assignee?.displayName ?? '',
-      analysis?.approvedByName ?? analysis?.approvedBy ?? '',
-      analysis?.approvedAt ?? '',
-      clockSummary?.deadlineDate ?? '',
-      closedEvent?.at ?? analysis?.approvedAt ?? '',
-    ].map(csvEscape).join(','));
-  }
-
-  return { csv: lines.join('\n'), rowCount: lines.length - 1 };
 });
 
 export const handler = resolver.getDefinitions();

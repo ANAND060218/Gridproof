@@ -317,39 +317,4 @@ describe('Jira global page resolver', () => {
     });
     expect(second).toEqual({ created: false, duplicate: true, issueKey: 'CLSD-70' });
   });
-
-  it('exports visible RFI audit records as CSV', async () => {
-    listRfiRecords.mockResolvedValue([
-      {
-        issue_key: 'CLSD-17',
-        status: 'replied',
-        analysis: {
-          questionText: 'Slab thickness at Grid B4',
-          governingSource: 'CO-04',
-          specVersion: 2,
-          verifiedCitations: [{ marker: 'CLSD-16', title: 'CO-04' }],
-          verifiedCount: 2,
-          flaggedCount: 0,
-          approvedBy: 'user-1',
-          approvedAt: '2026-12-11T11:18:22.859Z',
-        },
-      },
-    ]);
-    listClockEvents.mockResolvedValue([
-      { type: 'started', at: '2026-12-10 10:00:00', details: { responseDays: 5 } },
-      { type: 'closed', at: '2026-12-11 11:18:22', details: {} },
-    ]);
-    requestJira.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        fields: { summary: '[RFI-7]', assignee: { displayName: 'Kevin Campbell' } },
-      }),
-    });
-
-    const res = await handler.exportRfiAuditCsv();
-    expect(res.rowCount).toBe(1);
-    expect(res.csv).toContain('RFI Key,Question,Governing Source');
-    expect(res.csv).toContain('CLSD-17,Slab thickness at Grid B4,CO-04,v2');
-  });
 });

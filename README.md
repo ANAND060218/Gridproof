@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml/badge.svg)](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml)
 ![Runs on Atlassian](https://img.shields.io/badge/Forge-Runs%20on%20Atlassian-0052CC)
-![Tests](https://img.shields.io/badge/Jest-32%20suites%20%7C%20137%20tests-2ea44f)
+![Tests](https://img.shields.io/badge/Jest-32%20suites%20%7C%20136%20tests-2ea44f)
 
 **Category:** Apps for Specialized Industries (Construction / AEC)  
 **Bonus Prizes Targeted:** Best Agents (Rovo), Best App with Atlassian MCP, Best Teamwork Graph Integration
@@ -65,12 +65,12 @@ flowchart LR
    - Submit `Level 3 Server Room, Grid B4` if clarification is requested (watch the Contract Clock resume).
    - Inspect **Detected Value Discrepancy** + `HorizontalBarChart`, **Evidence Stack**, **Related Work**, and **Suggested Reviewer**.
    - Assign the issue to yourself, test editing `250 mm` to `25 mm` to see the publish-time verifier block it, then revert and click **Approve & Publish Official Reply**.
-5. Check **RFI Log** (**Export Audit CSV**), **Spec Hotspots** (**Create Design Task**), a Confluence spec page (**gridproof Spec Citations** byline), and **Ask Rovo → gridproof RFI Desk**. Click **Remove Sample** when finished.
+5. Check **RFI Log**, **Spec Hotspots** (**Create Design Task**), a Confluence spec page (**gridproof Spec Citations** byline), and **Ask Rovo → gridproof RFI Desk**. Click **Remove Sample** when finished.
 
 ---
 
 ## Evaluation Benchmark & Tests
-- **Unit & Integration Tests:** `npm test` → **32 suites, 137 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
+- **Unit & Integration Tests:** `npm test` → **32 suites, 136 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
 - **Deterministic Verification Test Suite (27 labelled cases):** **27 / 27 (100.0%)** accuracy; Citation Verifier confusion matrix (12 positive/negative cases): **TP=5, TN=7, FP=0, FN=0 (100.0% precision, 100.0% recall)** (see [docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - **Lint:** `forge lint` passes with 0 errors.
 
