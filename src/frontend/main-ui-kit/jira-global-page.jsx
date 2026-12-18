@@ -7,7 +7,6 @@ import ForgeReconciler, {
   DatePicker,
   DynamicTable,
   EmptyState,
-  Grid,
   Heading,
   Image,
   Inline,
@@ -62,6 +61,13 @@ const settingsCardStyle = xcss({
 
 const settingsFormColumnStyle = xcss({
   maxWidth: '700px',
+  width: '100%',
+});
+
+const settingsSideColumnStyle = xcss({
+  minWidth: '280px',
+  maxWidth: '420px',
+  width: '100%',
 });
 
 const saveBarStyle = xcss({
@@ -688,7 +694,7 @@ const App = () => {
                   </SectionMessage>
                 ) : null}
 
-                <Grid templateColumns="2fr 1fr" gap="space.250" alignItems="start">
+                <Inline space="space.250" alignBlock="start" shouldWrap>
                   <Box xcss={settingsFormColumnStyle}>
                   <Stack space="space.200">
                     <Box xcss={settingsCardStyle}>
@@ -879,6 +885,7 @@ const App = () => {
                   </Stack>
                   </Box>
 
+                  <Box xcss={settingsSideColumnStyle}>
                   <Stack space="space.200">
                     <Box xcss={settingsCardStyle}>
                       <Stack space="space.150">
@@ -953,7 +960,8 @@ const App = () => {
                       </Stack>
                     </Box>
                   </Stack>
-                </Grid>
+                  </Box>
+                </Inline>
               </Stack>
             );
           })()}

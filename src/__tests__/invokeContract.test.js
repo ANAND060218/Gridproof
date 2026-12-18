@@ -26,4 +26,28 @@ describe('Frontend-to-resolver invoke() contract parity', () => {
     const missing = [...new Set(invokedNames)].filter((name) => !definedNames.has(name));
     expect(missing).toEqual([]);
   });
+
+  test.each(jsxFiles)('%s only imports defined exports from @forge/react', (jsxFile) => {
+    const jsxSource = fs.readFileSync(path.join(FRONTEND_DIR, jsxFile), 'utf8');
+    const importMatch = jsxSource.match(/import\s+ForgeReconciler,\s*\{([\s\S]*?)\}\s*from\s*['"]@forge\/react['"]/);
+    if (!importMatch) {
+      return;
+    }
+    const uiKitPath = path.resolve(__dirname, '../../node_modules/@forge/react/out/components/ui-kit-components.js');
+    const componentsIndexPath = path.resolve(__dirname, '../../node_modules/@forge/react/out/components/index.js');
+    const uiKitExports = fs.readFileSync(uiKitPath, 'utf8');
+    const indexExports = fs.readFileSync(componentsIndexPath, 'utf8');
+    const imported = importMatch[1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const undefinedImports = imported.filter((name) => {
+      if (name === 'xcss') return false;
+      const inUiKit = new RegExp(`exports\\.${name}\\s*=`).test(uiKitExports);
+      const inIndex = new RegExp(`\\b${name}\\b`).test(indexExports);
+      return !inUiKit && !inIndex;
+    });
+    expect(undefinedImports).toEqual([]);
+  });
 });
