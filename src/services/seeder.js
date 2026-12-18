@@ -16,7 +16,7 @@ import {
 } from './rfiStore';
 import { syncRfiProperty } from './rfiProperty';
 import { isEligibleHumanUser } from './reviewerRouter';
-import { SCENARIO_DRAWINGS, uploadSampleDrawing } from './sampleDrawing';
+import { uploadSampleDrawing, uploadScenarioMediaPair } from './sampleDrawing';
 
 // Keep internal sample label stable so Remove Sample cleans up existing seeded resources.
 const SAMPLE_LABEL = 'plumbline-sample';
@@ -623,7 +623,7 @@ export async function loadSampleProject({
       ),
       created,
     });
-    await uploadSampleDrawing(overdueRfi.key, SCENARIO_DRAWINGS.firestop);
+    await uploadScenarioMediaPair(overdueRfi.key, 'firestop');
     const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
     await saveRfiAnalysis({
       issueKey: overdueRfi.key,
@@ -701,8 +701,8 @@ export async function loadSampleProject({
 
           await Promise.all([
             item.status === 'replied' ? transitionIssueToCompleted(issue.key, doneTransitionId) : Promise.resolve(),
-            item.drawingKey && SCENARIO_DRAWINGS[item.drawingKey]
-              ? uploadSampleDrawing(issue.key, SCENARIO_DRAWINGS[item.drawingKey])
+            item.drawingKey
+              ? uploadScenarioMediaPair(issue.key, item.drawingKey)
               : Promise.resolve(),
             saveRfiAnalysis({
               issueKey: issue.key,
@@ -806,7 +806,7 @@ export async function loadSampleProject({
     });
 
     analysisIssueKey = testRfi.key;
-    await uploadSampleDrawing(testRfi.key);
+    await uploadScenarioMediaPair(testRfi.key, 's204');
     await saveRfiAnalysis({
       issueKey: testRfi.key,
       status: 'awaiting_clarification',

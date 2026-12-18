@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { SCENARIO_IMAGE_PAIRS } from '../assets/scenarios/scenarioMediaData';
 
 export const SAMPLE_DRAWING_FILENAME = 'gridproof-s204-slab-section.svg';
 
@@ -205,4 +206,38 @@ export async function uploadSampleDrawing(
     throw new Error(`Attaching the illustrative schematic (${filename}) to ${issueKey} returned an unexpected response.`);
   }
   return attachments.find((attachment) => attachment.filename === filename);
+}
+
+export async function uploadScenarioMediaPair(issueKey, scenarioKey) {
+  const pair = SCENARIO_IMAGE_PAIRS[scenarioKey];
+  if (!Array.isArray(pair) || pair.length === 0) {
+    return [];
+  }
+  const uploaded = [];
+  for (const item of pair) {
+    const bytes = Buffer.from(item.base64, 'base64');
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type: item.mimeType }), item.filename);
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}/attachments`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'X-Atlassian-Token': 'no-check',
+        },
+        body: form,
+      },
+    );
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(`Attaching scenario media (${item.filename}) to ${issueKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+    }
+    const attachments = await response.json();
+    if (Array.isArray(attachments)) {
+      const match = attachments.find((att) => att.filename === item.filename);
+      if (match) uploaded.push(match);
+    }
+  }
+  return uploaded;
 }

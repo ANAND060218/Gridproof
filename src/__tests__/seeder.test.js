@@ -24,6 +24,7 @@ jest.mock('../services/rfiProperty', () => ({
 
 jest.mock('../services/sampleDrawing', () => ({
   uploadSampleDrawing: jest.fn(),
+  uploadScenarioMediaPair: jest.fn(),
 }));
 
 import api from '@forge/api';
