@@ -105,6 +105,8 @@ const App = () => {
   const [holidaysText, setHolidaysText] = useState('');
   const [llmEnabled, setLlmEnabled] = useState(false);
   const [syncNativeJiraFields, setSyncNativeJiraFields] = useState(false);
+  const [coordinatorGroup, setCoordinatorGroup] = useState('');
+  const [reviewerGroup, setReviewerGroup] = useState('');
   const [healthChecks, setHealthChecks] = useState([]);
   const [auditCsv, setAuditCsv] = useState('');
   const [gapTasks, setGapTasks] = useState({});
@@ -122,6 +124,8 @@ const App = () => {
     setHolidaysText(Array.isArray(nextData?.settings?.holidays) ? nextData.settings.holidays.join(', ') : '');
     setLlmEnabled(nextData?.settings?.llmEnabled === true);
     setSyncNativeJiraFields(nextData?.settings?.syncNativeJiraFields === true);
+    setCoordinatorGroup(nextData?.settings?.coordinatorGroup ?? '');
+    setReviewerGroup(nextData?.settings?.reviewerGroup ?? '');
   };
 
   useEffect(() => {
@@ -176,6 +180,8 @@ const App = () => {
         holidays: holidaysText.split(',').map((s) => s.trim()).filter(Boolean),
         llmEnabled,
         syncNativeJiraFields,
+        coordinatorGroup: coordinatorGroup.trim() || null,
+        reviewerGroup: reviewerGroup.trim() || null,
       });
       setResult('Setup wizard configuration saved.');
       await refresh();
@@ -231,12 +237,14 @@ const App = () => {
         holidays: holidaysText.split(',').map((s) => s.trim()).filter(Boolean),
         llmEnabled,
         syncNativeJiraFields,
+        coordinatorGroup: coordinatorGroup.trim() || null,
+        reviewerGroup: reviewerGroup.trim() || null,
       });
       if (!data?.sampleStatus?.loaded) {
         await invoke('loadSampleProject', { targetProjectKey: targetProjectKey || null, targetSpaceId: targetSpaceId || null });
       }
-      await invoke('reindexSpecSpace');
-      const health = await invoke('runSiteHealthCheck');
+      await invoke('indexConfiguredSpecs');
+      const health = await invoke('runHealthCheck');
       setHealthChecks(health.checks ?? []);
       await refresh();
       setResult('Demo environment configured, sample loaded, specs indexed, and health check completed.');
@@ -391,7 +399,7 @@ const App = () => {
   return (
     <Stack space="space.250">
       <Box xcss={globalHeaderStyle}>
-        <Inline spread="space.between" alignBlock="center">
+        <Inline spread="space-between" alignBlock="center">
           <Inline space="space.150" alignBlock="center">
             <Image src={gridproofLogo} alt="gridproof logo" width="40px" height="40px" />
             <Stack space="space.050">
@@ -473,7 +481,7 @@ const App = () => {
         </Stack>
       ) : null}
 
-      <Tabs id="plumbline-global-tabs">
+      <Tabs id="gridproof-global-tabs">
         <TabList>
           <Tab>RFI Log</Tab>
           <Tab>Spec Hotspots</Tab>
@@ -711,6 +719,26 @@ const App = () => {
                   { label: 'Enabled (sync SLA deadline to Due date & urgency to Priority)', value: 'enabled' },
                 ]}
                 onChange={(option) => setSyncNativeJiraFields(option?.value === 'enabled')}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="coordinator-group">Coordinator Group (optional)</Label>
+              <Textfield
+                id="coordinator-group"
+                label="Coordinator Group (optional)"
+                placeholder="e.g. rfi-coordinators (leave blank for Jira Assign permission)"
+                value={coordinatorGroup}
+                onChange={(event) => setCoordinatorGroup(event.target.value)}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="reviewer-group">Reviewer Group (optional)</Label>
+              <Textfield
+                id="reviewer-group"
+                label="Reviewer Group (optional)"
+                placeholder="e.g. structural-reviewers (leave blank for open reviewer mode)"
+                value={reviewerGroup}
+                onChange={(event) => setReviewerGroup(event.target.value)}
               />
             </Stack>
             <ButtonGroup>

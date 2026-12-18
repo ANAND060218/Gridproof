@@ -1,4 +1,4 @@
-# gridproof Evaluation Benchmark Results
+# gridproof Deterministic Verification Test Suite
 
 Measured dynamically from **27 labelled positive/negative ground-truth cases** in `src/__tests__/rfiBenchmark.test.js`.
 

@@ -111,14 +111,17 @@ function buildClockSummary(clockEvents) {
     return null;
   }
   try {
-    return summarizeContractClock({
-      events: clockEvents.map(({ type, at }) => ({
-        type,
-        at: `${at.replace(' ', 'T')}Z`,
-      })),
+    return {
+      ...summarizeContractClock({
+        events: clockEvents.map(({ type, at }) => ({
+          type,
+          at: `${at.replace(' ', 'T')}Z`,
+        })),
+        responseDays: start.details.responseDays,
+        holidays: start.details.holidays ?? [],
+      }),
       responseDays: start.details.responseDays,
-      holidays: start.details.holidays ?? [],
-    });
+    };
   } catch {
     return null;
   }

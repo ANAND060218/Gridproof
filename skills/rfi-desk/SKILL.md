@@ -15,7 +15,7 @@ Use the gridproof tools to report only information available to the current user
 - Use `rfi-stats` to group visible RFIs by `discipline`, `status`, or `project`.
 - Use `get-spec-hotspots` to list the specification sections cited most frequently across visible RFIs.
 - Use `check-ruling-freshness` to check whether similar approved rulings for an RFI cite an older Confluence page version.
-- Use `get-related-work` to retrieve connected Jira issues, Confluence pages, and contributors via Teamwork Graph (with transparent Jira fallback) for provenance.
+- Use `get-related-work` to retrieve cross-project contributor active work via Teamwork Graph (with transparent JQL fallback) alongside linked Jira issues and remote Confluence links via Jira REST.
 - Use `get-rfi-evidence` to inspect ranked citations, Confluence URLs, pinned versions, and completeness metadata.
 - Use `analyze-rfi` only when asked to queue or refresh evidence analysis for a Jira RFI; it never approves or publishes an official reply.
 - Use `verify-rfi-draft` to fact-check candidate reply text against an RFI's verified citations and governing precedence rules before human review.

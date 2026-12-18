@@ -86,14 +86,14 @@ export async function runDueSoonReminders({ now = new Date() } = {}) {
     }
   }
 
-  const incomplete = records.length === 25;
+  const incomplete = records.length === 100;
   if (incomplete) {
-    console.warn('[gridproof reminders] Checked the latest 25 records; additional due RFIs may not have been scanned.');
+    console.warn('[gridproof reminders] Checked the latest 100 records; additional due RFIs may not have been scanned.');
   }
   return {
     checked: records.length,
     reminded,
     incomplete,
-    ...(incomplete ? { note: 'Only the latest 25 records were checked; additional due RFIs may not have been scanned.' } : {}),
+    ...(incomplete ? { note: 'Only the latest 100 records were checked; additional due RFIs may not have been scanned.' } : {}),
   };
 }

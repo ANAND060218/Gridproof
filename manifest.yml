@@ -160,7 +160,7 @@ modules:
       name: Get related work
       function: related-work-fn
       actionVerb: GET
-      description: Retrieve related Jira issues, Confluence pages, and contributors via Teamwork Graph (with Jira fallback) for provenance.
+      description: Retrieve cross-project contributor active work via Teamwork Graph (with JQL fallback) plus linked Jira issues and remote Confluence links via Jira REST.
       inputs:
         issueKey:
           title: Jira issue key

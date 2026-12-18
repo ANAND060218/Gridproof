@@ -2,9 +2,15 @@
 
 [![CI](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml/badge.svg)](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml)
 ![Runs on Atlassian](https://img.shields.io/badge/Forge-Runs%20on%20Atlassian-0052CC)
-![Tests](https://img.shields.io/badge/Jest-31%20suites%20%7C%20134%20tests-2ea44f)
+![Tests](https://img.shields.io/badge/Jest-32%20suites%20%7C%20137%20tests-2ea44f)
+
+**Category:** Apps for Specialized Industries (Construction / AEC)  
+**Bonus Prizes Targeted:** Best Agents (Rovo), Best App with Atlassian MCP, Best Teamwork Graph Integration
 
 **Every measurement, fire rating, standard code, and spec section reference in a construction RFI draft is verified against a pinned Confluence specification version or approved change order, the contract clock keeps business-day time, and a named engineer signs off before any official reply is published.**
+
+## Why Forge (Main Technology Requirement)
+`gridproof` runs **100% on Atlassian** (`Runs on Atlassian`, `nodejs24.x` on `arm64`, zero `permissions.external` egress). Jira Service Management / Jira Cloud (`jira:issuePanel`, `jira:globalPage`) handles RFI intake, human sign-off, and governance; Confluence (`confluence:contentBylineItem` and `avi:confluence:updated:page`) provides version-pinned specification sections and live stale-ruling detection; **Forge SQL** persists spec chunks, citations, contract clocks, and approved rulings; **`@forge/events`** runs asynchronous analysis and verification as the invoking user (`allowImpersonation`); **Teamwork Graph** surfaces cross-project contributor active work and reviewer workload; and **Rovo Agent + Skill + MCP** expose 11 permission-filtered tools inside Atlassian and to external MCP clients.
 
 ---
 
@@ -37,7 +43,7 @@ flowchart LR
 | **Vector PDF & DOCX Spec Parsing** | Pure-Node.js `zlib` text/measurement extraction for attached vector `.pdf` and `.docx` specs; encrypted or scanned/raster PDFs are flagged explicitly (`src/services/pdfExtractor.js`, `src/services/docxExtractor.js`) |
 | **Zero-Leak Issue Properties & Read-Time Redaction** | Issue properties mirror metadata only (no Confluence excerpts, staying well below 32 KB); every panel/Rovo/MCP read re-checks `api.asUser().requestConfluence` (`src/services/rfiProperty.js`, `src/services/confluenceAccess.js`) |
 | **Confluence-Native Spec Byline** | Displays citing Jira RFIs and stale-ruling alerts directly on Confluence spec pages (`src/frontend/main-ui-kit/confluence-byline.jsx`) |
-| **Teamwork Graph Provenance & Workload** | Queries open assignee workload (`reviewerRouter.js`) and connected Jira/Confluence work (`teamworkGraphContext.js`) with transparent JQL fallback |
+| **Teamwork Graph Provenance & Workload** | Queries cross-project contributor active work and open reviewer workload via Teamwork Graph (`atlassianUserAssignedJiraWorkItems`, with transparent JQL fallback), paired with Jira REST linked issues and remote Confluence links (`reviewerRouter.js`, `teamworkGraphContext.js`) |
 
 ---
 
@@ -64,8 +70,8 @@ flowchart LR
 ---
 
 ## Evaluation Benchmark & Tests
-- **Unit & Integration Tests:** `npm test` → **31 suites, 134 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
-- **Independent Labelled Benchmark:** **27 / 27 (100.0%)** accuracy; Citation Verifier confusion matrix (12 positive/negative cases): **TP=5, TN=7, FP=0, FN=0 (100.0% precision, 100.0% recall)** (see [docs/BENCHMARK.md](docs/BENCHMARK.md)).
+- **Unit & Integration Tests:** `npm test` → **32 suites, 137 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
+- **Deterministic Verification Test Suite (27 labelled cases):** **27 / 27 (100.0%)** accuracy; Citation Verifier confusion matrix (12 positive/negative cases): **TP=5, TN=7, FP=0, FN=0 (100.0% precision, 100.0% recall)** (see [docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - **Lint:** `forge lint` passes with 0 errors.
 
 ---
@@ -74,6 +80,7 @@ flowchart LR
 - **No external egress / `Runs on Atlassian`:** Uses `rovo:agent`, `rovo:skill`, and `rovo:mcp` without an external A2A `rovo:agentConnector` server.
 - **Drawings & Scanned PDFs:** Vector `.pdf` and `.docx` attachments are parsed (`pdfExtractor.js`, `docxExtractor.js`), and the sample includes a bundled SVG schematic (`s204-slab-schematic.svg`); scanned/raster PDFs, encrypted PDFs, and binary CAD/DWG files are flagged rather than guessed.
 - **Optional Forge LLM:** `llmEnabled` defaults to `false` (deterministic cited drafting + Rovo AI) so sites without Forge LLM billing work at zero cost; admins can opt in under **Setup Wizard (Step 3c)**.
+- **Exact-Unit Citation Gate:** By design, `citationVerifier.js` requires exact matching units/numbers from the cited source (unlike `discrepancyEngine.js`, which normalizes `1 inch == 25.4 mm` when comparing cross-document values).
 - **Confluence Write & Seeder Scopes:** `write:page:confluence` (`allowImpersonation: true`) powers **Log Ruling to Confluence** (`gridproof RFI Decision Register`) and **Load Sample Project**; `delete:page:confluence` is used **only** by **Remove Sample**.
 
 ---

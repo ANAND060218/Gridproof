@@ -9,7 +9,7 @@ import { extractPdfText } from '../services/pdfExtractor';
 import { chunkSpecPage } from '../services/specChunker';
 import { redactInaccessibleConfluenceData } from '../services/confluenceAccess';
 
-// Independent labelled evaluation dataset covering both positive and negative ground-truth labels.
+// Deterministic verification test suite covering 27 labelled positive and negative ground-truth cases.
 const CITATION_DATASET = [
   { id: 'CV-01', labelShouldPass: true, draft: 'Use 225 mm slab thickness [SPEC-03].' },
   { id: 'CV-02', labelShouldPass: false, draft: 'Use 25 mm slab thickness [SPEC-03].' },
@@ -25,7 +25,7 @@ const CITATION_DATASET = [
   { id: 'CV-12', labelShouldPass: false, draft: 'Use 250 mm slab [UNKNOWN-99].' },
 ];
 
-describe('gridproof independent evaluation benchmark', () => {
+describe('gridproof deterministic verification test suite', () => {
   const outcomes = [];
 
   function evaluate(suite, caseId, expected, actual) {
@@ -58,7 +58,7 @@ describe('gridproof independent evaluation benchmark', () => {
     }
 
     const md = [
-      '# gridproof Evaluation Benchmark Results',
+      '# gridproof Deterministic Verification Test Suite',
       '',
       `Measured dynamically from **${total} labelled positive/negative ground-truth cases** in \`src/__tests__/rfiBenchmark.test.js\`.`,
       '',

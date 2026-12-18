@@ -103,7 +103,7 @@ const App = () => {
 
   useEffect(() => {
     const status = data?.record?.status;
-    if (status !== 'analyzing' && status !== 'publishing') {
+    if (status !== 'analyzing' && status !== 'publishing' && status !== 'evidence_pending') {
       return undefined;
     }
     const timer = setInterval(() => {
@@ -443,27 +443,6 @@ const App = () => {
             </SectionMessage>
           ) : null}
 
-          {analysis?.note ? (
-            <SectionMessage appearance="information">
-              <Text>{analysis.note}</Text>
-            </SectionMessage>
-          ) : null}
-          {analysis?.incompleteNotices?.length ? (
-            <SectionMessage appearance="warning" title="Some analysis may be incomplete">
-              <Stack space="space.050">
-                {analysis.incompleteNotices.map((notice, index) => (
-                  <Text key={`${notice}-${index}`}>{notice}</Text>
-                ))}
-              </Stack>
-            </SectionMessage>
-          ) : null}
-
-          {analysis?.evidenceNote ? (
-            <SectionMessage appearance="information">
-              <Text>{analysis.evidenceNote}</Text>
-            </SectionMessage>
-          ) : null}
-
           <Tabs id="rfi-panel-tabs">
             <TabList>
               <Tab>Sign-Off & Draft</Tab>
@@ -583,6 +562,25 @@ const App = () => {
 
             <TabPanel>
               <Stack space="space.150">
+                {analysis?.note ? (
+                  <SectionMessage appearance="information">
+                    <Text>{analysis.note}</Text>
+                  </SectionMessage>
+                ) : null}
+                {analysis?.incompleteNotices?.length ? (
+                  <SectionMessage appearance="warning" title="Some analysis may be incomplete">
+                    <Stack space="space.050">
+                      {analysis.incompleteNotices.map((notice, index) => (
+                        <Text key={`${notice}-${index}`}>{notice}</Text>
+                      ))}
+                    </Stack>
+                  </SectionMessage>
+                ) : null}
+                {analysis?.evidenceNote ? (
+                  <SectionMessage appearance="information">
+                    <Text>{analysis.evidenceNote}</Text>
+                  </SectionMessage>
+                ) : null}
                 {data.drawingPreview ? (
                   <SectionMessage appearance="information" title="Illustrative Section Schematic (Sample Scenario)">
                     <Stack space="space.050">

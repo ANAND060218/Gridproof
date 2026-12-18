@@ -33,6 +33,8 @@ flowchart TB
     TWG["Teamwork Graph API<br/>reviewerRouter.js & teamworkGraphContext.js (JQL fallback)"]
   end
 
+> **Backward compatibility:** Internal storage and resolver identifiers (`plumbline-analysis`, `plumbline_config`, `plumbline.approval`, `plumbline-rfi`/`plumbline-sample` labels, and `savePlumblineSettings`) are intentionally preserved so existing site records are never orphaned.
+
   subgraph RovoMCP["Rovo Agent & External MCP (11 Tools)"]
     Rovo["rovo:agent + rovo:skill + rovo:mcp"]
     Handler["src/rovo-rfi.js"]
