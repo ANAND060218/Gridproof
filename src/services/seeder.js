@@ -16,7 +16,7 @@ import {
 } from './rfiStore';
 import { syncRfiProperty } from './rfiProperty';
 import { isEligibleHumanUser } from './reviewerRouter';
-import { uploadSampleDrawing } from './sampleDrawing';
+import { SCENARIO_DRAWINGS, uploadSampleDrawing } from './sampleDrawing';
 
 // Keep internal sample label stable so Remove Sample cleans up existing seeded resources.
 const SAMPLE_LABEL = 'plumbline-sample';
@@ -31,13 +31,111 @@ const HISTORICAL_RFIS = [
   ['Answered RFI-06: Concrete placement around embedded conduit', 'Approved answer: Secure conduit before placement and maintain the specified concrete cover.'],
   ['Answered RFI-08: Firestop sealant at mixed services', 'Approved answer: Use a listed system applicable to all penetrating services and the rated assembly.'],
   ['Answered RFI-09: Mechanical equipment housekeeping pad', 'Approved answer: Confirm final dimensions against the approved equipment submittal before forming the pad.'],
-  ['Answered RFI-10: Level 2 branch duct conflict', 'Approved answer: Maintain the required access zone and coordinate a revised route with the mechanical engineer.'],
-  ['Answered RFI-11: Water pipe penetration through rated wall', 'Approved answer: Use an approved firestop system for the pipe material, size, insulation, and wall rating.'],
-  ['Answered RFI-12: Level 1 slab-on-grade vapor retarder', 'Approved answer: Lap seams 150 mm and tape per Section 03 30 00 before placing concrete.'],
-  ['Answered RFI-13: Fire damper access door framing', 'Approved answer: Provide a 450 x 450 mm rated access door adjacent to the damper per Section 23 05 00.'],
-  ['Answered RFI-14: Post-tensioned slab anchor pocket grout', 'Approved answer: Fill anchor pockets with non-shrink grout meeting 35 MPa strength per Section 03 30 00.'],
-  ['Answered RFI-15: Rated shaft wall perimeter firestop', 'Approved answer: Install listed mineral wool and elastomeric sealant per Section 07 84 00.'],
-  ['Answered RFI-16: Rooftop unit curb vibration isolation', 'Approved answer: Install spring isolators sized for equipment operating weight per Section 23 05 00.'],
+];
+
+const SHOWCASE_RFIS = [
+  {
+    summary: '[RFI-12] Level 1 slab-on-grade vapor retarder lap',
+    description: 'Confirm minimum lap splice and tape requirement for Level 1 vapor retarder at Grid A2 against Spec 03 30 00.',
+    status: 'replied',
+    discipline: 'structural',
+    urgency: 'normal',
+    sectionNumber: '03 30 00',
+    governingSource: '03 30 00 Cast-in-Place Concrete',
+    specText: 'Typical Level 3 floor slabs are 225 mm thick and use concrete with a specified compressive strength of 35 MPa.',
+    draft: 'Coordinate slab openings and embedded services with the approved structural drawings before placement [SPEC-03-30-00].',
+    officialReply: 'Typical Level 3 floor slabs are 225 mm thick and use concrete with a specified compressive strength of 35 MPa; coordinate slab openings and embedded services with the approved structural drawings before placement [SPEC-03-30-00].',
+    daysAgo: 6,
+    drawingKey: 'rebar',
+  },
+  {
+    summary: '[RFI-13] Fire damper access door framing at Corridor C1',
+    description: 'Confirm required access door size and framing clearance for rated fire damper at Level 2 Corridor C1 on Drawing M-302 against Section 23 05 00.',
+    status: 'replied',
+    discipline: 'mechanical',
+    urgency: 'normal',
+    sectionNumber: '23 05 00',
+    governingSource: '23 05 00 Common Work Results for HVAC',
+    specText: 'Maintain access to dampers, valves, and serviceable equipment after ceiling installation.',
+    draft: 'Maintain access to dampers, valves, and serviceable equipment after ceiling installation [SPEC-23-05-00].',
+    officialReply: 'Maintain access to dampers, valves, and serviceable equipment after ceiling installation per Section 23 05 00 [SPEC-23-05-00].',
+    daysAgo: 5,
+    drawingKey: 'hvac',
+  },
+  {
+    summary: '[RFI-14] Post-tensioned slab anchor pocket grout strength',
+    description: 'Verify minimum compressive strength for non-shrink grout at Level 3 post-tensioned anchor pockets Grid B2 against Section 03 30 00.',
+    status: 'replied',
+    discipline: 'structural',
+    urgency: 'normal',
+    sectionNumber: '03 30 00',
+    governingSource: '03 30 00 Cast-in-Place Concrete',
+    specText: 'Typical Level 3 floor slabs are 225 mm thick and use concrete with a specified compressive strength of 35 MPa.',
+    draft: 'Use concrete with a specified compressive strength of 35 MPa per Section 03 30 00 [SPEC-03-30-00].',
+    officialReply: 'Fill anchor pockets with grout meeting the 35 MPa specified compressive strength requirement in Section 03 30 00 [SPEC-03-30-00].',
+    daysAgo: 4,
+  },
+  {
+    summary: '[RFI-15] Rated shaft wall perimeter firestop assembly',
+    description: 'Confirm tested firestop assembly at Level 1 Shaft A3 perimeter joint against Section 07 84 00.',
+    status: 'replied',
+    discipline: 'fire-life-safety',
+    urgency: 'normal',
+    sectionNumber: '07 84 00',
+    governingSource: '07 84 00 Firestopping',
+    specText: 'Seal penetrations through fire-resistance-rated assemblies with a 2 hr tested system per UL 1479 and ASTM E814 suitable for mixed copper and PVC services.',
+    draft: 'Seal penetrations through fire-resistance-rated assemblies with a 2 hr tested system per UL 1479 and ASTM E814 [SPEC-07-84-00].',
+    officialReply: 'Install a 2 hr tested system per UL 1479 and ASTM E814 and record the system identifier for inspection [SPEC-07-84-00].',
+    daysAgo: 3,
+  },
+  {
+    summary: '[RFI-18] Level 2 corridor duct clearance at fire damper',
+    description: 'Confirm minimum ceiling clearance for supply duct at Level 2 Corridor C3 fire damper on Drawing M-302 against Section 23 05 00.',
+    status: 'awaiting_review',
+    discipline: 'mechanical',
+    urgency: 'high',
+    sectionNumber: '23 05 00',
+    governingSource: '23 05 00 Common Work Results for HVAC',
+    specText: 'Maintain access to dampers, valves, and serviceable equipment after ceiling installation.',
+    draft: 'Coordinate mechanical sleeves and openings with structural framing before installation and maintain access to dampers, valves, and serviceable equipment after ceiling installation [SPEC-23-05-00].',
+    daysAgo: 6,
+    drawingKey: 'hvac',
+  },
+  {
+    summary: '[RFI-19] Slab edge reinforcement cover at Grid D4',
+    description: 'Verify concrete cover and embedded conduit coordination at Level 3 Grid D4 on Drawing S-305 against Section 03 30 00.',
+    status: 'awaiting_review',
+    discipline: 'structural',
+    urgency: 'normal',
+    sectionNumber: '03 30 00',
+    governingSource: '03 30 00 Cast-in-Place Concrete',
+    specText: 'Coordinate slab openings and embedded services with the approved structural drawings before placement.',
+    draft: 'Coordinate slab openings and embedded services with the approved structural drawings before placement [SPEC-03-30-00].',
+    daysAgo: 1,
+    drawingKey: 'rebar',
+  },
+  {
+    summary: '[RFI-20] Cable tray penetration sleeve at Electrical Room E2',
+    description: 'Confirm 2 hr rated firestop sleeve assembly for electrical cable tray penetration at Level 2 Electrical Room Grid E2 against Section 07 84 00.',
+    status: 'awaiting_review',
+    discipline: 'electrical',
+    urgency: 'normal',
+    sectionNumber: '07 84 00',
+    governingSource: '07 84 00 Firestopping',
+    specText: 'Seal penetrations through fire-resistance-rated assemblies with a 2 hr tested system per UL 1479 and ASTM E814 suitable for mixed copper and PVC services.',
+    draft: 'Seal penetrations through fire-resistance-rated assemblies with a 2 hr tested system per UL 1479 and ASTM E814 and record the system identifier for inspection [SPEC-07-84-00].',
+    daysAgo: 2,
+  },
+  {
+    summary: '[RFI-21] Rooftop unit curb vibration isolation detail',
+    description: 'Confirm spring isolator deflection requirement for rooftop unit curb. Equipment tag and drawing sheet were omitted; clarify before finalizing review.',
+    status: 'awaiting_clarification',
+    discipline: 'mechanical',
+    urgency: 'normal',
+    sectionNumber: '23 05 00',
+    missingInformation: ['Affected drawing sheet or equipment tag'],
+    daysAgo: 1,
+  },
 ];
 
 const OVERDUE_REVIEW_RFI = {
@@ -529,6 +627,7 @@ export async function loadSampleProject({
       ),
       created,
     });
+    await uploadSampleDrawing(overdueRfi.key, SCENARIO_DRAWINGS.firestop);
     const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
     await saveRfiAnalysis({
       issueKey: overdueRfi.key,
@@ -580,6 +679,110 @@ export async function loadSampleProject({
       });
     }
     await syncRfiProperty(overdueRfi.key);
+
+    for (let i = 0; i < SHOWCASE_RFIS.length; i += 1) {
+      const item = SHOWCASE_RFIS[i];
+      const assignee = humanAssignees.length > 0 ? humanAssignees[i % humanAssignees.length] : null;
+      const issue = await createTrackedResource({
+        resourceType: 'jira_issue',
+        projectKey: project.key,
+        create: () => createIssue(
+          project.key,
+          issueType.id,
+          item.summary,
+          item.description,
+          item.status === 'awaiting_clarification' ? null : (assignee?.accountId ?? null),
+          [`disc-${item.discipline}`],
+        ),
+        created,
+      });
+      if (item.status === 'replied') {
+        await transitionIssueToCompleted(issue.key, doneTransitionId);
+      }
+      if (item.drawingKey && SCENARIO_DRAWINGS[item.drawingKey]) {
+        await uploadSampleDrawing(issue.key, SCENARIO_DRAWINGS[item.drawingKey]);
+      }
+      const startedAt = new Date(Date.now() - item.daysAgo * 24 * 60 * 60 * 1000);
+      const marker = `SPEC-${item.sectionNumber.replace(/\s+/g, '-')}`;
+      const isClarification = item.status === 'awaiting_clarification';
+      await saveRfiAnalysis({
+        issueKey: issue.key,
+        status: item.status,
+        analysis: {
+          sample: true,
+          projectKey: project.key,
+          discipline: item.discipline,
+          urgency: item.urgency,
+          specPageId: specPage.id,
+          specPageTitle: specPage.title,
+          specVersion: specPage.version?.number ?? 2,
+          ...(isClarification
+            ? { missingInformation: item.missingInformation }
+            : {
+              governingSource: item.governingSource,
+              draft: item.draft,
+              ...(item.officialReply ? {
+                officialReply: item.officialReply,
+                approvedBy: assignee?.accountId ?? 'sample-reviewer',
+                approvedByName: assignee?.displayName ?? 'Sample Reviewer',
+                approvedAt: new Date().toISOString(),
+              } : {}),
+              evidenceComplete: true,
+              verifiedCount: 1,
+              flaggedCount: 0,
+              verifiedCitations: [{
+                marker,
+                sourceType: 'confluence',
+                pageId: specPage.id,
+                pageTitle: specPage.title,
+                versionNumber: specPage.version?.number ?? 2,
+                sectionNumber: item.sectionNumber,
+                title: item.governingSource,
+                text: item.specText,
+              }],
+            }),
+          impactFlags: { costImpact: item.discipline === 'structural', scheduleImpact: item.urgency === 'high' },
+          ...(assignee && !isClarification ? {
+            assignedReviewer: { accountId: assignee.accountId, displayName: assignee.displayName },
+          } : {}),
+        },
+      });
+      await saveClockEvent({
+        issueKey: issue.key,
+        type: 'started',
+        at: startedAt,
+        details: { responseDays, holidays },
+      });
+      if (!isClarification && typeof saveVerifiedCitation === 'function') {
+        await saveVerifiedCitation({
+          issueKey: issue.key,
+          citation: {
+            pageId: specPage.id,
+            pageTitle: specPage.title,
+            versionNumber: specPage.version?.number ?? 2,
+            sectionNumber: item.sectionNumber,
+            text: item.specText,
+          },
+          verified: true,
+        });
+      }
+      if (item.status === 'replied') {
+        await saveClockEvent({
+          issueKey: issue.key,
+          type: 'closed',
+          at: new Date(),
+          details: { reason: 'Official reply approved and published.' },
+        });
+      } else if (isClarification) {
+        await saveClockEvent({
+          issueKey: issue.key,
+          type: 'paused_for_clarification',
+          at: new Date(),
+          details: { reason: 'Clarification required before analysis.' },
+        });
+      }
+      await syncRfiProperty(issue.key);
+    }
 
     const testRfi = await createTrackedResource({
       resourceType: 'jira_issue',

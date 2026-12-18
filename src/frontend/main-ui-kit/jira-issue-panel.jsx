@@ -313,7 +313,7 @@ const App = () => {
       {!data ? <Spinner size="small" /> : null}
       {error ? <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage> : null}
       {notice ? <SectionMessage appearance="information"><Text>{notice}</Text></SectionMessage> : null}
-      {status === 'analysis_failed' || analysis?.error ? (
+      {status === 'analysis_failed' ? (
         <SectionMessage appearance="error" title="Analysis failed">
           <Text>{analysis?.error ?? 'The analysis job failed without a recorded error detail.'} Click Analyze RFI to retry.</Text>
         </SectionMessage>

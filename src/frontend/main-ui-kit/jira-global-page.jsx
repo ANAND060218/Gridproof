@@ -60,9 +60,8 @@ const chartCardStyle = xcss({
   borderWidth: 'border.width',
   borderRadius: 'border.radius.200',
   padding: 'space.150',
-  minWidth: '320px',
-  maxWidth: '540px',
-  width: '100%',
+  minWidth: '280px',
+  width: '48%',
 });
 
 const settingsCardStyle = xcss({
