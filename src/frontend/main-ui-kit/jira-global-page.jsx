@@ -5,14 +5,17 @@ import ForgeReconciler, {
   ButtonGroup,
   BarChart,
   DatePicker,
+  DonutChart,
   DynamicTable,
   EmptyState,
   Heading,
+  HorizontalBarChart,
   Image,
   Inline,
   Label,
   Link,
   Lozenge,
+  PieChart,
   SectionMessage,
   Select,
   Spinner,
@@ -48,6 +51,18 @@ const kpiCardStyle = xcss({
   borderWidth: 'border.width',
   borderRadius: 'border.radius.100',
   padding: 'space.150',
+});
+
+const chartCardStyle = xcss({
+  backgroundColor: 'color.background.neutral.subtle',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.150',
+  minWidth: '320px',
+  maxWidth: '540px',
+  width: '100%',
 });
 
 const settingsCardStyle = xcss({
@@ -594,38 +609,162 @@ const App = () => {
         </TabPanel>
 
         <TabPanel>
-          <Stack space="space.200">
-            <Text>
-              Specification sections generating the most RFIs highlight design ambiguities or recurring field questions.
-            </Text>
-            {hotspotRows.length > 0 ? (
-              <Stack space="space.150">
-                <BarChart
-                  title="RFIs by Specification Section"
-                  data={Object.values(
-                    (data.specHotspots ?? []).reduce((acc, spot) => {
-                      const sec = spot.sectionNumber;
-                      if (!acc[sec]) {
-                        acc[sec] = { section: sec, count: 0 };
-                      }
-                      acc[sec].count += Number(spot.count ?? 0);
-                      return acc;
-                    }, {}),
-                  )}
-                  xAccessor="section"
-                  yAccessor="count"
-                  height={280}
-                  hideMenu
-                />
-                <DynamicTable head={HOTSPOT_TABLE_HEAD} rows={hotspotRows} rowsPerPage={10} />
+          {(() => {
+            const statusPalette = [
+              { key: 'Replied', value: '#22A06B' },
+              { key: 'Awaiting Review', value: '#1D7AFC' },
+              { key: 'Awaiting Clarification', value: '#E2B203' },
+              { key: 'Evidence Pending', value: '#8590A2' },
+              { key: 'Failed', value: '#E34935' },
+            ];
+            const statusCounts = allRows.reduce((acc, row) => {
+              const label = STATUS_LABEL[row.analysisStatus] ?? row.analysisStatus ?? 'Unknown';
+              acc[label] = (acc[label] ?? 0) + 1;
+              return acc;
+            }, {});
+            const statusChartData = Object.entries(statusCounts).map(([label, count]) => ({
+              label,
+              count,
+            }));
+
+            const disciplineCounts = allRows.reduce((acc, row) => {
+              const label = row.discipline ?? 'unclassified';
+              acc[label] = (acc[label] ?? 0) + 1;
+              return acc;
+            }, {});
+            const disciplineChartData = Object.entries(disciplineCounts).map(([label, count]) => ({
+              label,
+              count,
+            }));
+
+            const clockCounts = allRows.reduce((acc, row) => {
+              let bucket = 'On Track';
+              if (row.analysisStatus === 'replied' || row.clockSummary?.status === 'closed') {
+                bucket = 'Closed (Published)';
+              } else if (row.clockSummary?.overdue) {
+                bucket = 'Overdue';
+              } else if (row.clockSummary?.status === 'paused') {
+                bucket = 'Paused (Missing Info)';
+              } else if (
+                row.clockSummary
+                && Number.isInteger(row.clockSummary.responseDays)
+                && Number.isInteger(row.clockSummary.elapsedBusinessDays)
+                && (row.clockSummary.responseDays - row.clockSummary.elapsedBusinessDays) <= 1
+              ) {
+                bucket = 'Due Soon';
+              }
+              acc[bucket] = (acc[bucket] ?? 0) + 1;
+              return acc;
+            }, {});
+            const clockChartData = Object.entries(clockCounts).map(([label, count]) => ({
+              label,
+              count,
+            }));
+
+            const sectionChartData = Object.values(
+              (data.specHotspots ?? []).reduce((acc, spot) => {
+                const sec = spot.sectionNumber;
+                if (!acc[sec]) {
+                  acc[sec] = { section: sec, count: 0 };
+                }
+                acc[sec].count += Number(spot.count ?? 0);
+                return acc;
+              }, {}),
+            );
+
+            return (
+              <Stack space="space.200">
+                <Text>
+                  Visual breakdown of RFI resolution status, trade disciplines, contract clock health, and specification hotspots.
+                </Text>
+
+                {allRows.length > 0 ? (
+                  <Stack space="space.200">
+                    <Inline space="space.200" alignBlock="start" shouldWrap>
+                      <Box xcss={chartCardStyle}>
+                        <DonutChart
+                          title="RFI Resolution Status"
+                          subtitle="Open vs. approved & published"
+                          data={statusChartData}
+                          labelAccessor="label"
+                          valueAccessor="count"
+                          colorAccessor="label"
+                          colorPalette={statusPalette}
+                          showMarkLabels
+                          height={260}
+                          hideMenu
+                        />
+                      </Box>
+                      <Box xcss={chartCardStyle}>
+                        <PieChart
+                          title="RFIs by Discipline"
+                          subtitle="Distribution across trades"
+                          data={disciplineChartData}
+                          labelAccessor="label"
+                          valueAccessor="count"
+                          colorAccessor="label"
+                          colorPalette={['#1D7AFC', '#E34935', '#22A06B', '#8270DB', '#E2B203']}
+                          showMarkLabels
+                          height={260}
+                          hideMenu
+                        />
+                      </Box>
+                    </Inline>
+
+                    <Inline space="space.200" alignBlock="start" shouldWrap>
+                      <Box xcss={chartCardStyle}>
+                        {sectionChartData.length > 0 ? (
+                          <BarChart
+                            title="RFIs by Specification Section"
+                            subtitle="Sections generating the most RFIs"
+                            data={sectionChartData}
+                            xAccessor="section"
+                            yAccessor="count"
+                            colorPalette={['#1D7AFC', '#008DA6', '#8270DB', '#22A06B']}
+                            height={260}
+                            hideMenu
+                          />
+                        ) : (
+                          <EmptyState
+                            header="No spec citations yet"
+                            description="Analyze an RFI against Confluence specs to populate section counts."
+                          />
+                        )}
+                      </Box>
+                      <Box xcss={chartCardStyle}>
+                        <HorizontalBarChart
+                          title="Contract Clock Health"
+                          subtitle="SLA status across tracked RFIs"
+                          data={clockChartData}
+                          xAccessor="label"
+                          yAccessor="count"
+                          colorAccessor="label"
+                          colorPalette={[
+                            { key: 'Closed (Published)', value: '#22A06B' },
+                            { key: 'On Track', value: '#1D7AFC' },
+                            { key: 'Due Soon', value: '#E2B203' },
+                            { key: 'Paused (Missing Info)', value: '#8590A2' },
+                            { key: 'Overdue', value: '#E34935' },
+                          ]}
+                          height={260}
+                          hideMenu
+                        />
+                      </Box>
+                    </Inline>
+                  </Stack>
+                ) : null}
+
+                {hotspotRows.length > 0 ? (
+                  <DynamicTable head={HOTSPOT_TABLE_HEAD} rows={hotspotRows} rowsPerPage={10} />
+                ) : (
+                  <EmptyState
+                    header="No spec citations recorded yet"
+                    description="Analyze an RFI against a Confluence specification page to populate spec hotspot analytics."
+                  />
+                )}
               </Stack>
-            ) : (
-              <EmptyState
-                header="No spec citations recorded yet"
-                description="Analyze an RFI against a Confluence specification page to populate spec hotspot analytics."
-              />
-            )}
-          </Stack>
+            );
+          })()}
         </TabPanel>
 
         <TabPanel>
@@ -889,9 +1028,9 @@ const App = () => {
                   <Stack space="space.200">
                     <Box xcss={settingsCardStyle}>
                       <Stack space="space.150">
-                        <Inline spread="space-between" alignBlock="center">
+                        <Inline spread="space-between" alignBlock="center" shouldWrap>
                           <Heading size="medium">Site Health Check</Heading>
-                          <ButtonGroup>
+                          <Inline space="space.100" shouldWrap>
                             <Button isDisabled={busy} onClick={handleHealthCheck}>
                               Run Health Check
                             </Button>
@@ -900,7 +1039,7 @@ const App = () => {
                                 Re-index Specs
                               </Button>
                             ) : null}
-                          </ButtonGroup>
+                          </Inline>
                         </Inline>
                         {healthChecks.length > 0 ? (
                           <Stack space="space.075">
@@ -934,7 +1073,7 @@ const App = () => {
                             : 'No sample project is currently loaded.'}
                         </Text>
                         {data.isAdmin !== false ? (
-                          <ButtonGroup>
+                          <Inline space="space.100" shouldWrap>
                             <Button
                               appearance="primary"
                               isDisabled={busy || data.sampleStatus?.loaded}
@@ -955,7 +1094,7 @@ const App = () => {
                             >
                               Remove Sample
                             </Button>
-                          </ButtonGroup>
+                          </Inline>
                         ) : null}
                       </Stack>
                     </Box>
