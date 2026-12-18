@@ -30,7 +30,7 @@ import api from '@forge/api';
 import { getRfiRecord, listCitations, listClockEvents, listRfiRecords } from '../services/rfiStore';
 import { getRfiProperty } from '../services/rfiProperty';
 import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
-import { analyzeRfi, draftRfiAnswer, getRfiContext, searchRfis, verifyRfiDraft } from '../rovo-rfi';
+import { analyzeRfi, draftRfiAnswer, getRfiContext, getRfiEvidence, searchRfis, verifyRfiDraft } from '../rovo-rfi';
 
 describe('draftRfiAnswer', () => {
   const requestJira = jest.fn();
@@ -227,5 +227,58 @@ describe('draftRfiAnswer', () => {
     });
     expect(bad.verified).toBe(false);
     expect(bad.summary).toContain('Blocked');
+  });
+
+  it('maps evidenceRows fields (governing, version, url, sourceType) in getRfiEvidence', async () => {
+    getRfiRecord.mockResolvedValueOnce({
+      issue_key: 'ENG-42',
+      status: 'awaiting_review',
+      analysis: {
+        governingSource: 'CO-04',
+        evidenceRows: [
+          {
+            marker: 'ENG-16',
+            sourceType: 'jira',
+            pageId: null,
+            type: 'Approved Change Order',
+            reference: 'ENG-16',
+            versionOrDate: 'Approved in Jira',
+            href: '/browse/ENG-16',
+            isGoverning: true,
+            isOverridden: false,
+            extractedValue: 'Use 250 mm slab.',
+          },
+          {
+            marker: 'SPEC-03-30-00',
+            sourceType: 'confluence',
+            pageId: 'p-1',
+            type: 'Specification Section',
+            reference: '03 30 00 Spec Book',
+            versionOrDate: 'v2',
+            href: '/wiki/pages/viewpage.action?pageId=p-1',
+            isGoverning: false,
+            isOverridden: true,
+            extractedValue: 'Typical slab is 225 mm.',
+          },
+        ],
+      },
+    });
+
+    const res = await getRfiEvidence({ issueKey: 'ENG-42' });
+    expect(res.evidence).toHaveLength(2);
+    expect(res.evidence[0]).toMatchObject({
+      marker: 'ENG-16',
+      sourceType: 'jira',
+      version: 'Approved in Jira',
+      governing: true,
+      url: '/browse/ENG-16',
+    });
+    expect(res.evidence[1]).toMatchObject({
+      marker: 'SPEC-03-30-00',
+      sourceType: 'confluence',
+      version: 'v2',
+      governing: false,
+      url: '/wiki/pages/viewpage.action?pageId=p-1',
+    });
   });
 });

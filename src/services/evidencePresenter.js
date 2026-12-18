@@ -30,6 +30,8 @@ export function buildEvidenceRows({
 
     return {
       marker: source.marker ?? reference,
+      sourceType,
+      pageId: source.pageId ?? null,
       type: source.type ?? (sourceType === 'jira' ? 'Approved Change Order' : 'Specification Section'),
       reference,
       title,

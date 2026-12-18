@@ -344,7 +344,7 @@ const App = () => {
   const getClockBucket = (row) => {
     if (row.analysisStatus === 'replied' || row.clockSummary?.status === 'closed') return 'closed';
     if (row.clockSummary?.overdue) return 'overdue';
-    if (row.clockSummary?.status === 'paused') return 'paused';
+    if (row.clockSummary?.status === 'paused_for_clarification' || row.clockSummary?.status === 'paused') return 'paused';
     if (
       row.clockSummary
       && Number.isInteger(row.clockSummary.responseDays)
@@ -740,7 +740,7 @@ const App = () => {
                 bucket = 'Closed (Published)';
               } else if (row.clockSummary?.overdue) {
                 bucket = 'Overdue';
-              } else if (row.clockSummary?.status === 'paused') {
+              } else if (row.clockSummary?.status === 'paused_for_clarification' || row.clockSummary?.status === 'paused') {
                 bucket = 'Paused (Missing Info)';
               } else if (
                 row.clockSummary

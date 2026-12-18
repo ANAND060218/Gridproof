@@ -29,8 +29,8 @@ describe('buildEvidenceRows', () => {
     });
 
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toMatchObject({ isGoverning: true, isOverridden: false, href: '/browse/CLSD-16' });
-    expect(rows[1]).toMatchObject({ isGoverning: false, isOverridden: true, versionOrDate: 'v2' });
+    expect(rows[0]).toMatchObject({ sourceType: 'jira', pageId: null, isGoverning: true, isOverridden: false, href: '/browse/CLSD-16' });
+    expect(rows[1]).toMatchObject({ sourceType: 'confluence', pageId: 'page-1', isGoverning: false, isOverridden: true, versionOrDate: 'v2' });
     expect(rows[2]).toMatchObject({ restricted: true, title: 'restricted source' });
   });
 });

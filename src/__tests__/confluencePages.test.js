@@ -1,6 +1,7 @@
 jest.mock('@forge/api', () => ({
   __esModule: true,
   default: { asUser: jest.fn() },
+  assumeTrustedRoute: (value) => value,
   route: (strings, ...values) => strings.reduce(
     (result, part, index) => `${result}${part}${values[index] ?? ''}`,
     '',

@@ -625,13 +625,13 @@ export async function getRfiEvidence(payload = {}) {
     const evidence = (analysis.evidenceRows ?? []).map((row, index) => ({
       rank: index + 1,
       marker: row.marker,
-      sourceType: row.sourceType,
+      sourceType: row.sourceType ?? null,
       type: row.type,
       reference: row.reference,
-      version: row.version,
-      governing: Boolean(row.governing),
+      version: row.version ?? row.versionOrDate ?? null,
+      governing: Boolean(row.governing ?? row.isGoverning),
       restricted: Boolean(row.restricted),
-      url: row.url ?? null,
+      url: row.url ?? row.href ?? null,
       extractedValue: row.extractedValue,
     }));
     const hasRestricted = evidence.some((item) => item.restricted);

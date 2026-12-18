@@ -1,4 +1,4 @@
-import api, { route } from '@forge/api';
+import api, { assumeTrustedRoute, route } from '@forge/api';
 
 export const MAX_SPEC_PAGES = 100;
 
@@ -40,7 +40,7 @@ export async function listConfluencePagesInSpace(spaceId, userId, maxPages = MAX
     }
     pages.push(...pageList.results.slice(0, maxPages - pages.length));
     next = nextConfluencePath(pageList._links?.next);
-    path = next;
+    path = next ? assumeTrustedRoute(next) : null;
   } while (path && pages.length < maxPages);
 
   return { pages, incomplete: Boolean(next) };

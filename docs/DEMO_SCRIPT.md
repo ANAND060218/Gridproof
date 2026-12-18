@@ -33,8 +33,8 @@ Target runtime: **4 minutes** (record at 125% browser zoom so numbers and badges
 - **Highlight**: Rovo chains `get-rfi-context` + `verify-rfi-draft` to explain the `200 / 225 / 250 mm` conflict and reject `25 mm` without ever publishing.
 
 ## 3:05 – 3:40 | Executive KPI Desk & Spec Hotspots
-- **Click**: Open **Apps > gridproof RFI Desk** -> show the 4 KPI cards (**Open RFIs**, **Overdue / Due Soon**, **Stale Rulings Flagged**, **Verification Pass Rate**), **Export Audit CSV**, and **Spec Hotspots -> Create Design Task**.
+- **Click**: Open **Apps > gridproof RFI Desk** -> show the 4 KPI cards (**Open RFIs**, **Overdue / Due Soon**, **Stale Rulings Flagged**, **Verification Pass Rate**), **RFI Log** search/clock filters, and **Spec Hotspots** (4-chart analytics dashboard + **Create Design Task**).
 
 ## 3:40 – 4:00 | One-Click Setup & Honest Scope
-- **Show**: Briefly flash **Target Project & Sample -> Set Up Demo Environment / Run Health Check** (all green `OK`).
+- **Show**: Briefly flash **Target Project & Sample -> Load Sample Project / Run Health Check** (all green `OK`).
 - **Voiceover**: Per-user permissions enforced on every read, zero external egress, and scanned/CAD drawings are flagged honestly rather than guessed.

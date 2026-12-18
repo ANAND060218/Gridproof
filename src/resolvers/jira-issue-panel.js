@@ -23,7 +23,8 @@ import { suggestReviewer } from '../services/reviewerRouter';
 import { redactInaccessibleConfluenceData } from '../services/confluenceAccess';
 import { getRelatedWorkForIssue } from '../services/teamworkGraphContext';
 import { normalizeConfig } from '../services/configService';
-import { SAMPLE_DRAWING_FILENAME } from '../services/sampleDrawing';
+
+const SAMPLE_DRAWING_FILENAME = 'gridproof-s204-slab-section.svg';
 
 const resolver = new Resolver();
 
