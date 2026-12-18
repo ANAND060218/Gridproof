@@ -22,6 +22,7 @@ import { getRfiProperty } from '../services/rfiProperty';
 import { normalizeConfig } from '../services/configService';
 import { chunkSpecPage } from '../services/specChunker';
 import { listConfluencePagesInSpace } from '../services/confluencePages';
+import { redactInaccessibleConfluenceData } from '../services/confluenceAccess';
 
 const resolver = new Resolver();
 
@@ -370,10 +371,43 @@ resolver.define('getGlobalPageData', async (req) => {
   const visibleSettings = settingsForAccessibleTargets(settings, targets, !targetResult.error);
 
   const rows = [];
+  const issueMap = new Map();
+  const allRecordKeys = storedRecords.map((r) => r.issue_key).filter(Boolean);
+  for (let i = 0; i < allRecordKeys.length; i += 50) {
+    const batch = allRecordKeys.slice(i, i + 50);
+    const jql = `key in (${batch.map((k) => `"${k}"`).join(', ')})`;
+    let batchOk = false;
+    try {
+      const searchRes = await api.asUser().requestJira(
+        route`/rest/api/3/search/jql?jql=${jql}&maxResults=${batch.length}&fields=summary,status,assignee,project`,
+      );
+      if (searchRes?.ok) {
+        const result = await searchRes.json();
+        if (Array.isArray(result?.issues) && result.issues.length === batch.length) {
+          batchOk = true;
+          for (const issue of result.issues) {
+            if (issue?.key) {
+              issueMap.set(issue.key, { issue, status: 200 });
+            }
+          }
+        }
+      }
+    } catch {
+      batchOk = false;
+    }
+    if (!batchOk) {
+      const fallbackResults = await Promise.all(
+        batch.map(async (key) => ({ key, result: await getVisibleIssue(key) })),
+      );
+      for (const { key, result } of fallbackResults) {
+        issueMap.set(key, result);
+      }
+    }
+  }
 
   const issueChecks = await Promise.all(
     storedRecords.map(async (record) => {
-      const issueResult = await getVisibleIssue(record.issue_key);
+      const issueResult = issueMap.get(record.issue_key) ?? { issue: null, status: 404 };
       if (!issueResult.issue) {
         return { record, issue: null, issueAccessStatus: issueResult.status };
       }
@@ -420,6 +454,7 @@ resolver.define('getGlobalPageData', async (req) => {
       hasStaleRuling: (analysis.matchedPrecedents ?? []).some((p) => p.stale) || (analysis.specUpdateAlerts?.length ?? 0) > 0,
       evidenceComplete: analysis.evidenceComplete === true,
       flaggedCount: analysis.flaggedCount ?? 0,
+      overrideUsed: Boolean(analysis.overrideUsed),
       governingSource: analysis.governingSource ?? null,
       suggestedReviewer: analysis.suggestedReviewer?.displayName ?? null,
       ballInCourt: getBallInCourt(status, issue, analysis),
@@ -428,15 +463,23 @@ resolver.define('getGlobalPageData', async (req) => {
     });
   }
 
+  const redactedHotspots = allCitations.length > 0
+    ? await redactInaccessibleConfluenceData({ citations: allCitations })
+    : { restrictedPageIds: [] };
+  const restrictedPageIds = new Set((redactedHotspots?.restrictedPageIds ?? []).map(String));
+
   const hotspotMap = new Map();
   for (const citation of allCitations) {
     if (!visibleKeys.has(citation.issueKey)) {
       continue;
     }
-    const key = `${citation.sectionNumber}::${citation.pageTitle}`;
+    const safeTitle = restrictedPageIds.has(String(citation.pageId ?? ''))
+      ? 'Restricted Confluence Page'
+      : citation.pageTitle;
+    const key = `${citation.sectionNumber}::${safeTitle}`;
     const current = hotspotMap.get(key) ?? {
       sectionNumber: citation.sectionNumber,
-      pageTitle: citation.pageTitle,
+      pageTitle: safeTitle,
       count: 0,
       issues: [],
     };
@@ -450,12 +493,22 @@ resolver.define('getGlobalPageData', async (req) => {
 
   const analyzedRows = rows.filter((r) => r.evidenceComplete);
   const cleanVerifiedRows = analyzedRows.filter((r) => (r.flaggedCount ?? 0) === 0);
+  const isDueSoon = (r) => Boolean(
+    r.clockSummary
+    && !r.clockSummary.overdue
+    && r.clockSummary.status === 'running'
+    && Number.isInteger(r.clockSummary.responseDays)
+    && Number.isInteger(r.clockSummary.elapsedBusinessDays)
+    && (r.clockSummary.responseDays - r.clockSummary.elapsedBusinessDays) <= 1,
+  );
   const summary = {
     total: rows.length,
     awaitingClarification: rows.filter((r) => r.analysisStatus === 'awaiting_clarification').length,
     awaitingReview: rows.filter((r) => r.analysisStatus === 'awaiting_review').length,
     replied: rows.filter((r) => r.analysisStatus === 'replied').length,
     overdue: rows.filter((r) => r.clockSummary?.overdue).length,
+    dueSoon: rows.filter(isDueSoon).length,
+    overdueOrDueSoon: rows.filter((r) => r.clockSummary?.overdue || isDueSoon(r)).length,
     staleRulingsFlagged: rows.filter((r) => r.hasStaleRuling).length,
     verificationPassRate: analyzedRows.length > 0
       ? `${Math.round((cleanVerifiedRows.length / analyzedRows.length) * 100)}%`
@@ -599,27 +652,28 @@ resolver.define('exportRfiAuditCsv', async () => {
       getRfiProperty(record.issue_key).catch(() => null),
       listClockEvents(record.issue_key),
     ]);
-    const analysis = record.analysis ?? property?.analysis ?? {};
+    const rawAnalysis = record.analysis ?? property?.analysis ?? {};
+    const { analysis } = await redactInaccessibleConfluenceData({ analysis: rawAnalysis });
     const events = clockEvents?.length ? clockEvents : (property?.clockEvents ?? []);
     const clockSummary = buildClockSummary(events);
     const closedEvent = events.find((e) => e.type === 'closed');
-    const citations = (analysis.verifiedCitations ?? [])
-      .map((c) => `[${c.marker}] ${c.title}`)
+    const citations = (analysis?.verifiedCitations ?? [])
+      .map((c) => `[${c.marker}] ${c.restricted ? 'Restricted Confluence Page' : c.title}`)
       .join('; ');
 
     lines.push([
       record.issue_key,
-      analysis.questionText ?? issue.fields?.summary ?? '',
-      analysis.governingSource ?? '',
-      analysis.specVersion ? `v${analysis.specVersion}` : '',
+      analysis?.questionText ?? issue.fields?.summary ?? '',
+      analysis?.governingSource ?? '',
+      analysis?.specVersion ? `v${analysis.specVersion}` : '',
       citations,
-      analysis.verifiedCount ?? (analysis.verifiedCitations?.length ?? 0),
-      analysis.flaggedCount ?? 0,
-      analysis.assignedReviewer?.displayName ?? analysis.suggestedReviewer?.displayName ?? issue.fields?.assignee?.displayName ?? '',
-      analysis.approvedByName ?? analysis.approvedBy ?? '',
-      analysis.approvedAt ?? '',
+      analysis?.verifiedCount ?? (analysis?.verifiedCitations?.length ?? 0),
+      analysis?.flaggedCount ?? 0,
+      analysis?.assignedReviewer?.displayName ?? analysis?.suggestedReviewer?.displayName ?? issue.fields?.assignee?.displayName ?? '',
+      analysis?.approvedByName ?? analysis?.approvedBy ?? '',
+      analysis?.approvedAt ?? '',
       clockSummary?.deadlineDate ?? '',
-      closedEvent?.at ?? analysis.approvedAt ?? '',
+      closedEvent?.at ?? analysis?.approvedAt ?? '',
     ].map(csvEscape).join(','));
   }
 

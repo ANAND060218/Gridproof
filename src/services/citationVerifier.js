@@ -1,5 +1,6 @@
-const DEFAULT_UNITS = ['mm', 'cm', 'm', 'km', '"', '″', 'inch', 'inches', 'ft', 'feet', 'yd', 'psi', 'ksi', 'kpa', 'mpa', 'gpa', 'kn', 'kg', 'lb', 'lbs', '°c', '°f'];
+const DEFAULT_UNITS = ['mm', 'cm', 'm', 'km', '"', '″', 'inch', 'inches', 'ft', 'feet', 'yd', 'psi', 'ksi', 'kpa', 'mpa', 'gpa', 'kn', 'kg', 'lb', 'lbs', 'hr', 'hrs', 'hour', 'hours', '°c', '°f'];
 const SECTION_PATTERN = /\b(?:section\s*)?(\d{2}\s\d{2}\s\d{2})\b/gi;
+const STANDARD_CODE_PATTERN = /\b(UL|ASTM|NFPA|ACI|AISC)\s*[- ]?([A-Z]?\d+(?:[.-]\d+)*)\b/gi;
 
 const UNIT_ALIASES = Object.freeze({
   '"': 'inch',
@@ -7,6 +8,9 @@ const UNIT_ALIASES = Object.freeze({
   inches: 'inch',
   feet: 'ft',
   lbs: 'lb',
+  hrs: 'hr',
+  hour: 'hr',
+  hours: 'hr',
 });
 
 export function parseNumberToken(raw, decimalSeparator = '.') {
@@ -49,9 +53,21 @@ export function extractSectionFacts(text) {
   return facts;
 }
 
+export function extractStandardCodeFacts(text) {
+  const facts = [];
+  for (const match of String(text ?? '').matchAll(STANDARD_CODE_PATTERN)) {
+    const code = `${match[1].toUpperCase()} ${match[2].toUpperCase()}`;
+    facts.push({ kind: 'standard', code, raw: match[0].trim() });
+  }
+  return facts;
+}
+
 function factMatchesSource(fact, sourceFacts) {
   if (fact.kind === 'section') {
     return sourceFacts.some((sf) => sf.kind === 'section' && sf.code === fact.code);
+  }
+  if (fact.kind === 'standard') {
+    return sourceFacts.some((sf) => sf.kind === 'standard' && sf.code === fact.code);
   }
   return sourceFacts.some((sf) => sf.kind === 'measurement' && sf.unit === fact.unit && sf.value === fact.value);
 }
@@ -82,11 +98,13 @@ export function verifyDraftCitations(draft, citations, { units = DEFAULT_UNITS, 
     const sentenceFacts = [
       ...extractMeasurementFacts(sentence, { units, decimalSeparator }),
       ...extractSectionFacts(sentence),
+      ...extractStandardCodeFacts(sentence),
     ];
     const sources = markers.map((marker) => findSourceForMarker(marker, citations)).filter(Boolean);
     const sourceFacts = sources.flatMap((source) => [
       ...extractMeasurementFacts(source.text ?? '', { units, decimalSeparator }),
       ...extractSectionFacts(source.text ?? ''),
+      ...extractStandardCodeFacts(source.text ?? ''),
     ]);
 
     const invalidFacts = sentenceFacts
@@ -143,41 +161,46 @@ export function verifyDraftCitations(draft, citations, { units = DEFAULT_UNITS, 
 }
 
 export function findSupersededValueConflicts(replyText, discrepancy, options = {}) {
-  if (!discrepancy?.detected || !Array.isArray(discrepancy.rows) || typeof replyText !== 'string') {
+  if (!(discrepancy?.hasDiscrepancy || discrepancy?.detected) || !Array.isArray(discrepancy.rows) || typeof replyText !== 'string') {
     return [];
   }
   const replyFacts = extractMeasurementFacts(replyText, options);
   if (replyFacts.length === 0) {
     return [];
   }
-  const govRows = discrepancy.rows.filter((r) => r?.isGoverning ?? r?.governing);
-  const allGovFacts = govRows.flatMap((r) => extractMeasurementFacts(r.value ?? '', options));
-  if (allGovFacts.length === 0) {
-    return [];
-  }
-  const overriddenRows = discrepancy.rows.filter((r) => !(r?.isGoverning ?? r?.governing));
-  const allOverFacts = overriddenRows.flatMap((r) => extractMeasurementFacts(r.value ?? '', options));
-  const uniqueGovFacts = allGovFacts.filter(
-    (g) => !allOverFacts.some((ov) => ov.unit === g.unit && ov.value === g.value),
-  );
-  const govFacts = uniqueGovFacts.length > 0 ? uniqueGovFacts : allGovFacts;
+  const rowSets = Array.isArray(discrepancy.conflicts) && discrepancy.conflicts.length > 0
+    ? discrepancy.conflicts.map((c) => c.rows ?? [])
+    : [discrepancy.rows];
   const conflicts = [];
-  for (const row of overriddenRows) {
-    const overFacts = extractMeasurementFacts(row.value ?? '', options);
-    for (const ov of overFacts) {
-      const sameAsGov = govFacts.some((g) => g.unit === ov.unit && g.value === ov.value);
-      if (sameAsGov) {
-        continue;
-      }
-      const statedInReply = replyFacts.some((rf) => rf.unit === ov.unit && rf.value === ov.value);
-      const govInReply = replyFacts.some((rf) => govFacts.some((g) => g.unit === ov.unit && g.unit === rf.unit && g.value === rf.value));
-      if (statedInReply && !govInReply) {
-        const matchingGov = govFacts.find((g) => g.unit === ov.unit) ?? govFacts[0];
-        conflicts.push({
-          overridden: ov.raw,
-          governing: matchingGov.raw,
-          source: row.source ?? row.reference ?? '',
-        });
+  for (const rows of rowSets) {
+    const govRows = rows.filter((r) => r?.governing ?? r?.isGoverning);
+    const allGovFacts = govRows.flatMap((r) => extractMeasurementFacts(r.value ?? '', options));
+    if (allGovFacts.length === 0) {
+      continue;
+    }
+    const overriddenRows = rows.filter((r) => !(r?.governing ?? r?.isGoverning));
+    const allOverFacts = overriddenRows.flatMap((r) => extractMeasurementFacts(r.value ?? '', options));
+    const uniqueGovFacts = allGovFacts.filter(
+      (g) => !allOverFacts.some((ov) => ov.unit === g.unit && ov.value === g.value),
+    );
+    const govFacts = uniqueGovFacts.length > 0 ? uniqueGovFacts : allGovFacts;
+    for (const row of overriddenRows) {
+      const overFacts = extractMeasurementFacts(row.value ?? '', options);
+      for (const ov of overFacts) {
+        const sameAsGov = govFacts.some((g) => g.unit === ov.unit && g.value === ov.value);
+        if (sameAsGov) {
+          continue;
+        }
+        const statedInReply = replyFacts.some((rf) => rf.unit === ov.unit && rf.value === ov.value);
+        const govInReply = replyFacts.some((rf) => govFacts.some((g) => g.unit === ov.unit && g.unit === rf.unit && g.value === rf.value));
+        if (statedInReply && !govInReply) {
+          const matchingGov = govFacts.find((g) => g.unit === ov.unit) ?? govFacts[0];
+          conflicts.push({
+            overridden: ov.raw,
+            governing: matchingGov.raw,
+            source: row.reference ?? row.ref ?? row.source ?? '',
+          });
+        }
       }
     }
   }

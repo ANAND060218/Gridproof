@@ -30,5 +30,5 @@ Use any Atlassian Cloud site with **Jira** (or Jira Service Management), **Confl
    - Test **Edit Verification Gate**: change `250 mm` to `25 mm` and click **Approve & Publish Official Reply** → blocked unless an `overrideReason` is supplied.
    - Revert to `250 mm`, assign yourself as reviewer, and click **Approve & Publish Official Reply** → public reply + internal audit comment (with display names) posted.
 2. Open a Confluence spec page to verify the **gridproof Spec Citations** byline (`confluence:contentBylineItem`).
-3. Open **Ask Rovo → gridproof RFI Desk** and test all 10 tools (`get-rfi-context`, `get-rfi-evidence`, `get-related-work`, `rfi-stats`, `analyze-rfi`, etc.).
+3. Open **Ask Rovo → gridproof RFI Desk** and test all 11 tools (`get-rfi-context`, `get-rfi-evidence`, `get-related-work`, `rfi-stats`, `analyze-rfi`, `verify-rfi-draft`, etc.).
 4. Click **Remove Sample** in `Target Project & Sample` to delete all seeded records.

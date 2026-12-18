@@ -112,7 +112,8 @@ export async function handleRfiAnalysis(event, context) {
         clarificationText,
       ].filter(Boolean).join('\n'),
     });
-    if (analysis.status === 'awaiting_clarification') {
+    const skipMissingFields = existing?.analysis?.skipMissingFields === true || event?.body?.skipMissingFields === true;
+    if (analysis.status === 'awaiting_clarification' && !skipMissingFields) {
       await deleteRfiCitations(issueKey);
       await updateClockForClarification(issueKey, true);
       const mergedAnalysis = {

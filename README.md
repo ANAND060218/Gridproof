@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml/badge.svg)](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml)
 ![Runs on Atlassian](https://img.shields.io/badge/Forge-Runs%20on%20Atlassian-0052CC)
-![Tests](https://img.shields.io/badge/Jest-31%20suites%20%7C%20129%20tests-2ea44f)
+![Tests](https://img.shields.io/badge/Jest-31%20suites%20%7C%20134%20tests-2ea44f)
 
-**Every sentence of a construction RFI draft is verified against a pinned Confluence specification version or approved change order, the contract clock keeps business-day time, and a named engineer signs off before any official reply is published.**
+**Every measurement, fire rating, standard code, and spec section reference in a construction RFI draft is verified against a pinned Confluence specification version or approved change order, the contract clock keeps business-day time, and a named engineer signs off before any official reply is published.**
 
 ---
 
@@ -64,7 +64,7 @@ flowchart LR
 ---
 
 ## Evaluation Benchmark & Tests
-- **Unit & Integration Tests:** `npm test` → **31 suites, 129 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
+- **Unit & Integration Tests:** `npm test` → **31 suites, 134 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
 - **Independent Labelled Benchmark:** **27 / 27 (100.0%)** accuracy; Citation Verifier confusion matrix (12 positive/negative cases): **TP=5, TN=7, FP=0, FN=0 (100.0% precision, 100.0% recall)** (see [docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - **Lint:** `forge lint` passes with 0 errors.
 
@@ -74,7 +74,7 @@ flowchart LR
 - **No external egress / `Runs on Atlassian`:** Uses `rovo:agent`, `rovo:skill`, and `rovo:mcp` without an external A2A `rovo:agentConnector` server.
 - **Drawings & Scanned PDFs:** Vector `.pdf` and `.docx` attachments are parsed (`pdfExtractor.js`, `docxExtractor.js`), and the sample includes a bundled SVG schematic (`s204-slab-schematic.svg`); scanned/raster PDFs, encrypted PDFs, and binary CAD/DWG files are flagged rather than guessed.
 - **Optional Forge LLM:** `llmEnabled` defaults to `false` (deterministic cited drafting + Rovo AI) so sites without Forge LLM billing work at zero cost; admins can opt in under **Setup Wizard (Step 3c)**.
-- **Seeder Scopes:** `write:page:confluence` and `delete:page:confluence` (`allowImpersonation: true`) are requested **only** for **Load Sample Project / Remove Sample**.
+- **Confluence Write & Seeder Scopes:** `write:page:confluence` (`allowImpersonation: true`) powers **Log Ruling to Confluence** (`gridproof RFI Decision Register`) and **Load Sample Project**; `delete:page:confluence` is used **only** by **Remove Sample**.
 
 ---
 

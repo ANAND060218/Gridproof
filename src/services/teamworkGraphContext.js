@@ -167,7 +167,7 @@ export async function getRelatedWorkForIssue({
     source: graphOk ? 'teamwork-graph' : 'jira-only',
     incomplete: !graphOk,
     note: graphOk
-      ? `Teamwork Graph verified ${twgActiveWork.length} cross-project item(s) across ${twgSharedProjects.length || 1} project(s) for issue contributors.`
+      ? `Teamwork Graph returned ${twgActiveWork.length} contributor active item(s) across ${twgSharedProjects.length || 1} project(s) (workload & context only, not citation evidence).`
       : `Teamwork Graph unavailable (${twgError ?? 'no data'}); showing Jira issue links & people only.`,
     relatedIssues,
     relatedPages,

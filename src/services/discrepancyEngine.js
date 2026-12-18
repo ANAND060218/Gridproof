@@ -132,13 +132,13 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
     }
   }
 
-  const candidateGroup = [...groups.values()].find((group) => {
+  const conflictingGroups = [...groups.values()].filter((group) => {
     const distinctSources = new Set(group.map((item) => item.reference));
     const distinctValues = new Set(group.map((item) => item.normalized));
     return distinctSources.size >= 2 && distinctValues.size >= 2;
   });
 
-  if (!candidateGroup) {
+  if (conflictingGroups.length === 0) {
     const equivalentGroup = [...groups.values()].find((group) => {
       const distinctSources = new Set(group.map((item) => item.reference));
       const distinctNormalized = new Set(group.map((item) => item.normalized));
@@ -153,27 +153,37 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
         hasDiscrepancy: false,
         hasEquivalence: true,
         rows: [],
+        conflicts: [],
         equivalentRows: dedupedEq,
         summary: `Equivalent values across different units (${dedupedEq.map((r) => r.value).join(' = ')}).`,
       };
     }
-    return { hasDiscrepancy: false, hasEquivalence: false, rows: [], equivalentRows: [], summary: null };
+    return { hasDiscrepancy: false, hasEquivalence: false, rows: [], conflicts: [], equivalentRows: [], summary: null };
   }
 
-  const deduped = [...new Map(
-    candidateGroup.map((row) => [`${row.reference}::${row.value}`, row]),
-  ).values()];
-  const gov = deduped.find((row) => row.governing);
-  const attributeLabel = deduped[0]?.attribute ?? 'Measurement';
-  const summary = gov
-    ? `${gov.reference} (${gov.value}) governs ${attributeLabel.toLowerCase()} over conflicting values.`
-    : `Conflicting ${attributeLabel.toLowerCase()} values found across sources.`;
+  const conflicts = conflictingGroups.map((group) => {
+    const deduped = [...new Map(
+      group.map((row) => [`${row.reference}::${row.value}`, row]),
+    ).values()];
+    const gov = deduped.find((row) => row.governing);
+    const attributeLabel = deduped[0]?.attribute ?? 'Measurement';
+    const summary = gov
+      ? `${gov.reference} (${gov.value}) governs ${attributeLabel.toLowerCase()} over conflicting values.`
+      : `Conflicting ${attributeLabel.toLowerCase()} values found across sources.`;
+    return {
+      attribute: attributeLabel,
+      rows: deduped,
+      summary,
+    };
+  });
 
+  const primary = conflicts[0];
   return {
     hasDiscrepancy: true,
     hasEquivalence: false,
-    rows: deduped,
+    rows: primary.rows,
+    conflicts,
     equivalentRows: [],
-    summary,
+    summary: primary.summary,
   };
 }

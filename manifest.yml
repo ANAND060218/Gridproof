@@ -204,7 +204,7 @@ modules:
           title: Jira issue key
           type: string
           required: true
-          description: The RFI issue key, for example CLSD-102
+          description: The RFI issue key, for example RFI-7
         candidateText:
           title: Candidate reply text
           type: string

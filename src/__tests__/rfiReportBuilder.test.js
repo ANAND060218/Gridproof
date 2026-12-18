@@ -1,4 +1,5 @@
 import { buildStyledPdfString } from '../frontend/rfi-report-frame/rfiReportBuilder';
+import { analyzeDiscrepancies } from '../services/discrepancyEngine';
 
 describe('rfiReportBuilder', () => {
   it('renders a valid PDF containing real getRfiPanelData fields (governingSource, discrepancy, impactFlags, clockSummary, citations)', () => {
@@ -64,5 +65,39 @@ describe('rfiReportBuilder', () => {
     expect(pdf).toContain('DETECTED VALUE DISCREPANCIES');
     expect(pdf).toContain('250 mm');
     expect(pdf).toContain('Kevin Campbell');
+  });
+
+  it('renders discrepancy section and [Governing] from real analyzeDiscrepancies() output', () => {
+    const realDiscrepancy = analyzeDiscrepancies([
+      {
+        type: 'Approved Change Order',
+        title: 'CO-04 slab revision',
+        issueKey: 'SRFI-1',
+        text: 'Use a 250 mm slab.',
+      },
+      {
+        type: 'Specification Section',
+        title: '03 30 00 Cast-in-Place Concrete',
+        versionNumber: 2,
+        text: 'Typical floor slabs are 225 mm thick.',
+      },
+    ], { governingSource: 'CO-04 slab revision' });
+
+    const pdf = buildStyledPdfString({
+      issueKey: 'SRFI-20',
+      record: {
+        status: 'replied',
+        analysis: {
+          governingSource: 'CO-04 slab revision',
+          discrepancy: realDiscrepancy,
+          officialReply: 'Use a 250 mm slab [SRFI-1].',
+        },
+      },
+    });
+
+    expect(pdf).toContain('DETECTED VALUE DISCREPANCIES');
+    expect(pdf).toContain('CO-04 slab revision');
+    expect(pdf).toContain('[Governing]');
+    expect(pdf).toContain('[Overridden/Conflicting]');
   });
 });

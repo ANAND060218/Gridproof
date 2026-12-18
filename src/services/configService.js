@@ -3,7 +3,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   targetSpaceId: null,
   rfiProjects: [],
   rfiIssueTypes: ['rfi', 'request for information'],
-  rfiLabel: 'plumbline-rfi',
+  rfiLabel: 'gridproof-rfi',
   fieldMap: {
     question: 'description',
     discipline: 'plumbline',
@@ -18,7 +18,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   precedenceOrder: ['Approved Change Order', 'Addendum', 'Specification Section', 'Drawing Note'],
   disciplines: ['structural', 'mechanical', 'electrical', 'fire-life-safety'],
   botIgnoreList: [],
-  units: ['mm', 'cm', 'm', 'km', '"', '″', 'inch', 'inches', 'ft', 'feet', 'yd', 'psi', 'ksi', 'kpa', 'mpa', 'gpa', 'kn', 'kg', 'lb', 'lbs', '°c', '°f'],
+  units: ['mm', 'cm', 'm', 'km', '"', '″', 'inch', 'inches', 'ft', 'feet', 'yd', 'psi', 'ksi', 'kpa', 'mpa', 'gpa', 'kn', 'kg', 'lb', 'lbs', 'hr', 'hrs', 'hour', 'hours', '°c', '°f'],
   decimalSeparator: '.',
   nonDrawingPrefixes: ['RFI', 'CO', 'ASI', 'CLSD', 'ENGS', 'UL', 'ASTM', 'NFPA', 'ANSI', 'ISO', 'AISC', 'ACI'],
   approvedStatusNames: ['Approved', 'Done'],

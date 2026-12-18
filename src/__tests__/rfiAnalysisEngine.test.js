@@ -73,19 +73,26 @@ describe('RFI analysis engine', () => {
   it('does not treat "is 225" as a drawing sheet or "room to 5" as a location', () => {
     expect(getUnverifiedDrawings('Slab is 225 mm at 35 MPa to 250 mm.')).toEqual([]);
     const analysis = analyzeRfiQuestion({
-      summary: '[RFI-7] Slab question',
-      description: 'The room to 5 slab is 225 mm.',
+      summary: '[RFI-7] Slab drawing discrepancy',
+      description: 'The room to 5 slab on the structural drawing is 225 mm.',
     });
     expect(analysis.missingInformation).toContain('Exact grid/zone or room location');
     expect(analysis.missingInformation).toContain('Affected drawing sheet or detail');
   });
 
-  it('excludes issue/code prefixes like CLSD-17 and UL-1479 from drawing sheets', () => {
-    expect(getUnverifiedDrawings('See CLSD-17 and UL-1479 tested system.')).toEqual([]);
-    const analysis = analyzeRfiQuestion({
-      summary: '[RFI-20] Firestop at Grid B2',
-      description: 'Confirm UL-1479 firestop system referenced in CLSD-17 at Grid B2.',
+  it('accepts named building zones without digits and skips drawing requirement for spec-only RFIs', () => {
+    const specOnly = analyzeRfiQuestion({
+      summary: '[RFI-20] Firestop submittal at stairwell',
+      description: 'Confirm UL 1479 2 hr firestop system for the north stairwell against Section 07 84 00.',
     });
-    expect(analysis.missingInformation).toContain('Affected drawing sheet or detail');
+    expect(specOnly.missingInformation).toEqual([]);
+    expect(specOnly.status).toBe('evidence_pending');
+
+    expect(getUnverifiedDrawings('See CLSD-17 and UL-1479 tested system.')).toEqual([]);
+    const drawingWithoutSheet = analyzeRfiQuestion({
+      summary: '[RFI-21] Firestop detail on drawing at Grid B2',
+      description: 'Confirm UL-1479 firestop system shown on the mechanical drawing at Grid B2.',
+    });
+    expect(drawingWithoutSheet.missingInformation).toContain('Affected drawing sheet or detail');
   });
 });

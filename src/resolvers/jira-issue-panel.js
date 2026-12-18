@@ -350,6 +350,37 @@ resolver.define('submitRfiClarification', async (req) => {
   return enqueueIssueAnalysis(issueKey, { force: true, userId: accountId });
 });
 
+resolver.define('proceedWithoutClarification', async (req) => {
+  const issueKey = getIssueKey(req);
+  const accountId = req?.context?.accountId;
+  if (!accountId) {
+    throw new Error('A signed-in user is required to proceed.');
+  }
+  await ensureRfiSchema();
+  const record = await getRfiRecord(issueKey);
+  if (record?.status !== 'awaiting_clarification') {
+    throw new Error('This RFI is not waiting for clarification.');
+  }
+  await saveRfiAnalysis({
+    issueKey,
+    status: 'evidence_pending',
+    analysis: {
+      ...record.analysis,
+      skipMissingFields: true,
+    },
+  });
+  const events = await listClockEvents(issueKey);
+  if (events[events.length - 1]?.type === 'paused_for_clarification') {
+    await saveClockEvent({
+      issueKey,
+      type: 'resumed',
+      details: { reason: 'Coordinator proceeded without missing fields.' },
+    });
+  }
+  await syncRfiProperty(issueKey, accountId);
+  return enqueueIssueAnalysis(issueKey, { force: true, userId: accountId });
+});
+
 resolver.define('suggestRfiReviewer', async (req) => {
   const issueKey = getIssueKey(req);
   const accountId = req?.context?.accountId;
@@ -526,8 +557,9 @@ resolver.define('approveAndPublishRfi', async (req) => {
   const verificationSources = buildVerificationSources(record.analysis, storedCitations);
 
   const editedFromDraft = typeof record.analysis?.draft === 'string' && trimmedReply !== record.analysis.draft.trim();
+  let supersededConflicts = [];
   if (editedFromDraft && record.status === 'awaiting_review') {
-    const supersededConflicts = findSupersededValueConflicts(trimmedReply, record.analysis?.discrepancy, {
+    supersededConflicts = findSupersededValueConflicts(trimmedReply, record.analysis?.discrepancy, {
       units: config.units,
       decimalSeparator: config.decimalSeparator,
     });
@@ -560,14 +592,16 @@ resolver.define('approveAndPublishRfi', async (req) => {
     ?? record.analysis?.assignedReviewer?.displayName
     ?? accountId;
   const publishId = record.analysis?.publishId ?? randomUUID();
+  const overrideUsed = (!editVerification.verified || supersededConflicts.length > 0) && overrideReason.length >= 10;
   let publishAnalysis = {
     ...record.analysis,
     pendingOfficialReply: trimmedReply,
     publishId,
     replyMode,
     editedFromDraft,
-    publishVerificationPassed: editVerification.verified,
-    overrideReason: !editVerification.verified ? overrideReason : null,
+    publishVerificationPassed: editVerification.verified && supersededConflicts.length === 0,
+    overrideUsed,
+    overrideReason: overrideUsed ? overrideReason : null,
   };
   if (record.status === 'publishing' && record.analysis?.pendingOfficialReply !== trimmedReply) {
     throw new Error('A different official reply is already being published. Resume with the saved reply or contact an administrator.');
@@ -591,9 +625,10 @@ resolver.define('approveAndPublishRfi', async (req) => {
     ? editVerification.verifiedCitations
     : (record.analysis?.verifiedCitations ?? []);
   const auditLines = [
+    overrideUsed ? 'UNVERIFIED OVERRIDE — Published with human override bypassing failed verification.' : null,
     `gridproof Audit Record — Approved by ${approverName} (${accountId}) (${replyMode})`,
     editedFromDraft ? 'Draft edit status: Edited by assigned reviewer prior to publish.' : 'Draft edit status: Unmodified verified draft.',
-    !editVerification.verified && overrideReason ? `Citation verification override reason: ${overrideReason}` : null,
+    overrideUsed && overrideReason ? `Citation verification override reason: ${overrideReason}` : null,
     !config.reviewerGroup ? 'Governance notice: No reviewerGroup configured; assignment relied on Jira project permissions.' : null,
     record.analysis?.governingSource ? `Governing source: ${record.analysis.governingSource}` : null,
     record.analysis?.precedenceReason ? `Precedence: ${record.analysis.precedenceReason}` : null,

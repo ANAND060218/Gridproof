@@ -238,6 +238,25 @@ const App = () => {
     }
   };
 
+  const handleProceedWithoutClarification = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await invoke('proceedWithoutClarification');
+      await refresh();
+      setNotice(
+        result.queued
+          ? 'Proceeding without missing fields; evidence analysis queued.'
+          : `Analysis is ${result.status}.`,
+      );
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCitePrecedent = (precedent) => {
     const snippet = `${String(precedent.answer ?? '').trim().replace(/[.!?]+$/, '')} [${precedent.issueKey}].`;
     setDraftEdit((prev) => (prev?.trim() ? `${prev.trim()} ${snippet}` : snippet));
@@ -317,7 +336,31 @@ const App = () => {
             {analysis?.impactFlags?.scheduleImpact ? (
               <Lozenge appearance="moved">Schedule Impact</Lozenge>
             ) : null}
+            {analysis?.overrideUsed ? (
+              <Lozenge appearance="removed">UNVERIFIED OVERRIDE</Lozenge>
+            ) : null}
           </Inline>
+
+          {(() => {
+            const govValue = analysis?.discrepancy?.rows?.find((r) => r.governing ?? r.isGoverning)?.value ?? '—';
+            const nextAction = needsClarification
+              ? 'Submit Clarification or Proceed'
+              : awaitingReview
+                ? (data?.canApprove ? 'Verify & Publish Reply' : 'Assign Reviewer')
+                : isReplied
+                  ? 'Published (Closed)'
+                  : 'Refresh';
+            return (
+              <Box xcss={itemCardStyle}>
+                <Inline space="space.150" spread="space-between" alignBlock="center">
+                  <Text>Governing: {analysis?.governingSource ?? 'Pending'}</Text>
+                  <Text>Value: {govValue}</Text>
+                  <Text>Clock: {clockSummary ? clockLabel : '—'}</Text>
+                  <Text>Next: {nextAction}</Text>
+                </Inline>
+              </Box>
+            );
+          })()}
 
           {clockSummary ? (
             <SectionMessage
@@ -342,34 +385,6 @@ const App = () => {
             </SectionMessage>
           ) : null}
 
-          {data.drawingPreview ? (
-            <SectionMessage appearance="information" title="3D Structural Detail S-204 — Grid B4 Cutaway">
-              <Stack space="space.050">
-                <Image
-                  src={sampleDrawing}
-                  alt="Isometric 3D Level 3 slab cutaway showing 200 mm drawing callout vs 225 mm spec and 250 mm CO-04"
-                  width="100%"
-                />
-                <Text>{data.drawingPreview.filename} — 3D structural cutaway reference (schematic, not for construction).</Text>
-              </Stack>
-            </SectionMessage>
-          ) : null}
-
-          {data.imageAttachments?.length ? (
-            <SectionMessage appearance="information" title="Attached RFI Drawings & Photos">
-              <Stack space="space.100">
-                {data.imageAttachments.map((att) => (
-                  <Stack key={att.id ?? att.filename} space="space.050">
-                    {att.dataUrl ? (
-                      <Image src={att.dataUrl} alt={att.filename} width="100%" />
-                    ) : null}
-                    <Text>{att.note ?? att.filename}</Text>
-                  </Stack>
-                ))}
-              </Stack>
-            </SectionMessage>
-          ) : null}
-
           {needsClarification ? (
             <SectionMessage appearance="warning" title="Clarification Required">
               <Stack space="space.100">
@@ -384,13 +399,22 @@ const App = () => {
                   value={clarification}
                   onChange={(event) => setClarification(event.target.value)}
                 />
-                <Button
-                  appearance="primary"
-                  isDisabled={busy || !clarification.trim()}
-                  onClick={submitClarification}
-                >
-                  {busy ? 'Submitting...' : 'Submit Clarification'}
-                </Button>
+                <ButtonGroup>
+                  <Button
+                    appearance="primary"
+                    isDisabled={busy || !clarification.trim()}
+                    onClick={submitClarification}
+                  >
+                    {busy ? 'Submitting...' : 'Submit Clarification'}
+                  </Button>
+                  <Button
+                    appearance="subtle"
+                    isDisabled={busy}
+                    onClick={handleProceedWithoutClarification}
+                  >
+                    Proceed Without Missing Fields
+                  </Button>
+                </ButtonGroup>
               </Stack>
             </SectionMessage>
           ) : null}
@@ -482,6 +506,7 @@ const App = () => {
                         ) : null}
                       </Inline>
                       <Text>Auto-filled from verified citations. Edit if needed (re-verified on publish), then approve & publish.</Text>
+                      <Text>Verification Scope: numeric measurements, fire ratings, standard codes & spec sections.</Text>
                       {data?.unrestrictedApprovalMode ? (
                         <SectionMessage appearance="warning" title="Open Reviewer Mode">
                           <Text>No coordinatorGroup or reviewerGroup is configured in Settings; any user with Jira Assign permission can self-assign and approve.</Text>
@@ -558,6 +583,34 @@ const App = () => {
 
             <TabPanel>
               <Stack space="space.150">
+                {data.drawingPreview ? (
+                  <SectionMessage appearance="information" title="Illustrative Section Schematic (Sample Scenario)">
+                    <Stack space="space.050">
+                      <Image
+                        src={sampleDrawing}
+                        alt="Illustrative Section Schematic (Sample Scenario)"
+                        width="100%"
+                      />
+                      <Text>{data.drawingPreview.filename} — Illustrative Section Schematic (Sample Scenario).</Text>
+                    </Stack>
+                  </SectionMessage>
+                ) : null}
+
+                {data.imageAttachments?.length ? (
+                  <SectionMessage appearance="information" title="Attached RFI Drawings & Photos">
+                    <Stack space="space.100">
+                      {data.imageAttachments.map((att) => (
+                        <Stack key={att.id ?? att.filename} space="space.050">
+                          {att.dataUrl ? (
+                            <Image src={att.dataUrl} alt={att.filename} width="100%" />
+                          ) : null}
+                          <Text>{att.note ?? att.filename}</Text>
+                        </Stack>
+                      ))}
+                    </Stack>
+                  </SectionMessage>
+                ) : null}
+
                 {(analysis?.unverifiedDrawings?.length || analysis?.pdfParseSummary) ? (
                   <SectionMessage appearance="warning" title="Verification Scope">
                     <Stack space="space.050">
@@ -706,7 +759,7 @@ const App = () => {
             <TabPanel>
               <Stack space="space.150">
                 {data?.relatedWork && (data.relatedWork.relatedIssues?.length || data.relatedWork.relatedPages?.length || data.relatedWork.contributors?.length || data.relatedWork.twgActiveWork?.length) ? (
-                  <SectionMessage appearance="information" title="Related Work (Teamwork Graph Provenance)">
+                  <SectionMessage appearance="information" title="Contributor Active Work (Teamwork Graph)">
                     <Stack space="space.100">
                       <Text>{data.relatedWork.note}</Text>
                       {data.relatedWork.twgSharedProjects?.length ? (

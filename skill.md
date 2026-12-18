@@ -1,6 +1,6 @@
 # gridproof Rovo & MCP Skill
 
-gridproof exposes **10** permission-filtered tools through **Rovo** (`rovo:agent`) and **Atlassian MCP** (`rovo:mcp`):
+gridproof exposes **11** permission-filtered tools through **Rovo** (`rovo:agent`) and **Atlassian MCP** (`rovo:mcp`):
 
 | Tool Key | Purpose | Inputs |
 |---|---|---|
@@ -14,6 +14,7 @@ gridproof exposes **10** permission-filtered tools through **Rovo** (`rovo:agent
 | `get-related-work` | Surface connected Jira issues, Confluence pages, and contributors via Teamwork Graph (with Jira fallback) | `issueKey` (required, e.g. `RFI-7`) |
 | `get-rfi-evidence` | Return ranked evidence rows, Confluence URLs, pinned versions, and completeness metadata | `issueKey` (required, e.g. `RFI-7`) |
 | `analyze-rfi` | Queue background evidence retrieval and reviewer routing (never approves or publishes) | `issueKey` (required), `force` (optional) |
+| `verify-rfi-draft` | Fact-check candidate reply text against verified citations and governing precedence rules (never publishes) | `issueKey` (required), `candidateText` (required) |
 
 ## Rules
 - Answer only from returned tool data and cite Jira RFI keys.

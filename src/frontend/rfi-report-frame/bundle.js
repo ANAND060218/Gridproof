@@ -6326,6 +6326,16 @@ ET
       size: 8.5,
       color: [94, 108, 132]
     });
+    if (analysis.overrideUsed) {
+      ops.push(rectFill(margin, y - 18, contentWidth, 18, 255, 235, 230));
+      ops.push(rectFill(margin, y - 18, 4, 18, 222, 53, 11));
+      ops.push(drawText(margin + 10, y - 12, "UNVERIFIED OVERRIDE - Published with human override bypassing verification", {
+        font: "F2",
+        size: 8.5,
+        color: [191, 38, 0]
+      }));
+      y -= 24;
+    }
     if (analysis.overrideReason) {
       addParagraphs(`Override Reason: ${analysis.overrideReason}`, { size: 9, color: [151, 79, 12] });
     }
@@ -6365,14 +6375,16 @@ ET
       }
     }
     const discrepancy = analysis.discrepancy ?? null;
-    if (discrepancy?.detected && Array.isArray(discrepancy.rows) && discrepancy.rows.length > 0) {
+    if ((discrepancy?.hasDiscrepancy || discrepancy?.detected) && Array.isArray(discrepancy.rows) && discrepancy.rows.length > 0) {
       addSectionHeader("DETECTED VALUE DISCREPANCIES");
       if (discrepancy.summary) {
         addParagraphs(discrepancy.summary, { font: "F2", size: 9 });
       }
       for (const row of discrepancy.rows) {
-        const ver = row.ref ? ` (${row.ref})` : "";
-        addParagraphs(`- ${row.source ?? ""}${ver}: ${row.value ?? ""} [${row.isGoverning ? "Governing" : "Overridden/Conflicting"}]`, {
+        const refLabel = row.reference ?? row.ref ?? row.versionOrDate ?? "";
+        const ver = refLabel ? ` (${refLabel})` : "";
+        const isGov = Boolean(row.governing ?? row.isGoverning);
+        addParagraphs(`- ${row.source ?? ""}${ver}: ${row.value ?? ""} [${isGov ? "Governing" : "Overridden/Conflicting"}]`, {
           size: 9,
           indent: 12
         });

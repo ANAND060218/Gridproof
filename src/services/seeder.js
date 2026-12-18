@@ -42,7 +42,7 @@ const HISTORICAL_RFIS = [
 
 const OVERDUE_REVIEW_RFI = {
   summary: '[RFI-17] Firestop sealant at Level 2 Shaft B2',
-  description: 'Confirm listed firestop assembly for mixed copper and PVC pipes at Level 2 Shaft Grid B2 on Drawing M-201 against Section 07 84 00.',
+  description: 'Confirm listed 2 hr firestop assembly per UL 1479 for mixed copper and PVC pipes at Level 2 Shaft Grid B2 against Section 07 84 00.',
 };
 
 const CHANGE_ORDER = {
@@ -73,7 +73,7 @@ const SPEC_SECTIONS = [
   {
     heading: '07 84 00 — Firestopping',
     paragraphs: [
-      'Seal penetrations through fire-resistance-rated assemblies with a tested system suitable for the penetrating service and assembly.',
+      'Seal penetrations through fire-resistance-rated assemblies with a 2 hr tested system per UL 1479 and ASTM E814 suitable for mixed copper and PVC services.',
       'Record the system identifier and installation location for inspection.',
     ],
   },
@@ -542,7 +542,7 @@ export async function loadSampleProject({
         specPageTitle: specPage.title,
         specVersion: specPage.version?.number ?? 2,
         governingSource: '07 84 00 Firestopping',
-        draft: 'Seal penetrations through fire-resistance-rated assemblies with a tested system suitable for the penetrating service and assembly [SPEC-07-84-00].',
+        draft: 'Seal penetrations through fire-resistance-rated assemblies with a 2 hr tested system per UL 1479 and ASTM E814 suitable for mixed copper and PVC services [SPEC-07-84-00].',
         evidenceComplete: true,
         verifiedCitations: [{
           marker: 'SPEC-07-84-00',
@@ -552,6 +552,7 @@ export async function loadSampleProject({
           versionNumber: specPage.version?.number ?? 2,
           sectionNumber: '07 84 00',
           title: '07 84 00 Firestopping',
+          text: 'Seal penetrations through fire-resistance-rated assemblies with a 2 hr tested system per UL 1479 and ASTM E814 suitable for mixed copper and PVC services.',
         }],
         impactFlags: { costImpact: false, scheduleImpact: true },
         ...(humanAssignees[0] ? {
@@ -573,7 +574,7 @@ export async function loadSampleProject({
           pageTitle: specPage.title,
           versionNumber: specPage.version?.number ?? 2,
           sectionNumber: '07 84 00',
-          text: 'Seal penetrations through fire-resistance-rated assemblies with a tested system suitable for the penetrating service and assembly.',
+          text: 'Seal penetrations through fire-resistance-rated assemblies with a 2 hr tested system per UL 1479 and ASTM E814 suitable for mixed copper and PVC services.',
         },
         verified: true,
       });

@@ -45,12 +45,111 @@ function toPlainText(body) {
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+function parseAdfBody(body) {
+  if (typeof body === 'string') {
+    const trimmed = body.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        return JSON.parse(trimmed);
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          throw new Error('The Confluence ADF body is not valid JSON.');
+        }
+        throw error;
+      }
+    }
+  }
+  return body;
+}
+
+function extractAdfHeadingSections(doc) {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.content)) {
+    return [];
+  }
+  const sections = [];
+  let current = null;
+  let headingIdx = 0;
+
+  for (const node of doc.content) {
+    if (node?.type === 'heading') {
+      const lines = [''];
+      collectText(node, lines);
+      const headingText = lines.join('\n').trim();
+      if (headingText) {
+        if (current) {
+          sections.push(current);
+        }
+        headingIdx += 1;
+        current = {
+          sectionNumber: `Section ${headingIdx}`,
+          title: headingText,
+          text: [headingText],
+        };
+      }
+    } else {
+      const lines = [''];
+      collectText(node, lines);
+      const blockText = lines.join('\n').trim();
+      if (blockText) {
+        if (!current) {
+          headingIdx += 1;
+          current = {
+            sectionNumber: `Section ${headingIdx}`,
+            title: 'General',
+            text: [],
+          };
+        }
+        current.text.push(blockText);
+      }
+    }
+  }
+  if (current) {
+    sections.push(current);
+  }
+  return sections;
+}
+
+function chunkParagraphFallback(plainText) {
+  const paragraphs = plainText.split(/\r?\n\s*\r?\n|\r?\n/).map((p) => p.trim()).filter(Boolean);
+  if (paragraphs.length === 0) {
+    return [];
+  }
+  const chunks = [];
+  let buf = [];
+  let bufLen = 0;
+  let idx = 1;
+  for (const p of paragraphs) {
+    if (buf.length > 0 && bufLen + p.length + 1 > 800) {
+      chunks.push({
+        sectionNumber: `Section ${idx}`,
+        title: `Section ${idx}`,
+        text: buf,
+      });
+      idx += 1;
+      buf = [];
+      bufLen = 0;
+    }
+    buf.push(p);
+    bufLen += p.length + 1;
+  }
+  if (buf.length > 0) {
+    chunks.push({
+      sectionNumber: `Section ${idx}`,
+      title: `Section ${idx}`,
+      text: buf,
+    });
+  }
+  return chunks;
+}
+
 export function chunkSpecPage({ pageId, pageTitle, versionNumber, body }) {
   if (!pageId || !pageTitle || !Number.isInteger(versionNumber) || versionNumber < 1) {
     throw new Error('A page ID, page title, and positive page version are required.');
   }
 
-  const lines = toPlainText(body).split(/\r?\n/);
+  const parsedBody = parseAdfBody(body);
+  const plainText = toPlainText(parsedBody);
+  const lines = plainText.split(/\r?\n/);
   const sections = [];
   let current = null;
 
@@ -76,9 +175,19 @@ export function chunkSpecPage({ pageId, pageTitle, versionNumber, body }) {
     sections.push(current);
   }
 
-  return sections.map((section) => ({
+  const finalSections = sections.length > 0
+    ? sections
+    : (() => {
+        const headingSections = extractAdfHeadingSections(parsedBody);
+        if (headingSections.length > 1 || (headingSections.length === 1 && headingSections[0].title !== 'General')) {
+          return headingSections;
+        }
+        return chunkParagraphFallback(plainText);
+      })();
+
+  return finalSections.map((section) => ({
     ...section,
-    text: section.text.join('\n'),
+    text: Array.isArray(section.text) ? section.text.join('\n') : String(section.text ?? ''),
     pageId,
     pageTitle,
     versionNumber,

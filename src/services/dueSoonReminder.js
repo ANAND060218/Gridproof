@@ -14,7 +14,7 @@ export function isDueWithinOneBusinessDay(clockSummary, now = new Date(), holida
 
 export async function runDueSoonReminders({ now = new Date() } = {}) {
   await ensureRfiSchema();
-  const records = await listRfiRecords(25);
+  const records = await listRfiRecords(100);
   const reminded = [];
   const failures = [];
 

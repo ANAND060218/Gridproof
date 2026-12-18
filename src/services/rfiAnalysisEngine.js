@@ -69,6 +69,8 @@ export function getImpactFlags(text) {
 }
 
 const LOCATION_PATTERN = /\b(?:[Gg]rid|[Zz]one|[Aa]rea|[Rr]oom|[Bb]ay|[Cc]olumn|[Ll]evel)\s+(?:[A-Z]{1,3}[- ]?)?\d+[A-Z]?\b/;
+const NAMED_ZONE_PATTERN = /\b(?:stairwell|lobby|roof|penthouse|shaft|corridor|facade|elevation|basement|podium|mechanical\s+room|server\s+room|courtyard|garage)\b/i;
+const EXPLICIT_DRAWING_REFERENCE = /\b(?:drawing|dwg|sheet|plan|detail)\b/i;
 const PREFIXED_DRAWING_PATTERN = /\b(?:Drawing|Dwg|Sheet)\s+([A-Z]{1,3}[- ]?\d{2,}[A-Z]?)\b/g;
 const HYPHEN_DRAWING_PATTERN = /\b([A-Z]{1,3}-\d{2,}[A-Z]?)\b/g;
 
@@ -100,14 +102,16 @@ export function analyzeRfiQuestion({ summary = '', description = '', config = nu
   const missingInformation = [];
   const nonDrawingPrefixes = config?.nonDrawingPrefixes ?? DEFAULT_NON_DRAWING_PREFIXES;
   const drawings = getUnverifiedDrawings(questionText, { nonDrawingPrefixes });
+  const hasLocation = LOCATION_PATTERN.test(questionText) || NAMED_ZONE_PATTERN.test(questionText);
+  const mentionsDrawing = EXPLICIT_DRAWING_REFERENCE.test(questionText);
 
   if (!questionText) {
     missingInformation.push('RFI question');
   }
-  if (!LOCATION_PATTERN.test(questionText)) {
+  if (!hasLocation) {
     missingInformation.push('Exact grid/zone or room location');
   }
-  if (drawings.length === 0) {
+  if (mentionsDrawing && drawings.length === 0) {
     missingInformation.push('Affected drawing sheet or detail');
   }
 

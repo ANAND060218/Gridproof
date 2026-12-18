@@ -21,6 +21,7 @@ import ForgeReconciler, {
   TabPanel,
   Tabs,
   Text,
+  TextArea,
   Textfield,
   xcss,
 } from '@forge/react';
@@ -105,6 +106,7 @@ const App = () => {
   const [llmEnabled, setLlmEnabled] = useState(false);
   const [syncNativeJiraFields, setSyncNativeJiraFields] = useState(false);
   const [healthChecks, setHealthChecks] = useState([]);
+  const [auditCsv, setAuditCsv] = useState('');
   const [gapTasks, setGapTasks] = useState({});
 
   const refresh = async () => {
@@ -214,6 +216,37 @@ const App = () => {
     }
   };
 
+  const handleSetupDemoEnvironment = async () => {
+    setBusy(true);
+    setError('');
+    setResult('');
+    try {
+      await invoke('savePlumblineSettings', {
+        targetProjectKey: targetProjectKey || null,
+        targetSpaceId: targetSpaceId || null,
+        rfiProjects: targetProjectKey ? [targetProjectKey] : [],
+        rfiIssueTypes: rfiIssueTypesText.split(',').map((s) => s.trim()).filter(Boolean),
+        replyMode,
+        responseDays,
+        holidays: holidaysText.split(',').map((s) => s.trim()).filter(Boolean),
+        llmEnabled,
+        syncNativeJiraFields,
+      });
+      if (!data?.sampleStatus?.loaded) {
+        await invoke('loadSampleProject', { targetProjectKey: targetProjectKey || null, targetSpaceId: targetSpaceId || null });
+      }
+      await invoke('reindexSpecSpace');
+      const health = await invoke('runSiteHealthCheck');
+      setHealthChecks(health.checks ?? []);
+      await refresh();
+      setResult('Demo environment configured, sample loaded, specs indexed, and health check completed.');
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateSpecGapTask = async (spot) => {
     setBusy(true);
     setError('');
@@ -281,9 +314,12 @@ const App = () => {
       {
         key: 'status',
         content: (
-          <Lozenge appearance={STATUS_APPEARANCE[row.analysisStatus] ?? 'default'}>
-            {STATUS_LABEL[row.analysisStatus] ?? row.analysisStatus}
-          </Lozenge>
+          <Inline space="space.050">
+            <Lozenge appearance={STATUS_APPEARANCE[row.analysisStatus] ?? 'default'}>
+              {STATUS_LABEL[row.analysisStatus] ?? row.analysisStatus}
+            </Lozenge>
+            {row.overrideUsed ? <Lozenge appearance="removed">UNVERIFIED OVERRIDE</Lozenge> : null}
+          </Inline>
         ),
       },
       {
@@ -391,7 +427,7 @@ const App = () => {
         <Box xcss={kpiCardStyle}>
           <Stack space="space.025">
             <Text>Overdue / Due Soon</Text>
-            <Heading size="medium">{summary.overdue ?? 0}</Heading>
+            <Heading size="medium">{summary.overdueOrDueSoon ?? summary.overdue ?? 0}</Heading>
           </Stack>
         </Box>
         <Box xcss={kpiCardStyle}>
@@ -493,6 +529,43 @@ const App = () => {
                   rowsPerPage={15}
                   defaultPage={1}
                 />
+                <ButtonGroup>
+                  <Button
+                    isDisabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setError('');
+                      try {
+                        const res = await invoke('exportRfiAuditCsv');
+                        setAuditCsv(res.csv ?? '');
+                        setResult(`Exported ${res.rowCount ?? 0} RFI row(s) to CSV below.`);
+                      } catch (actionError) {
+                        setError(actionError.message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Export Audit CSV
+                  </Button>
+                  {auditCsv ? (
+                    <Button appearance="subtle" onClick={() => setAuditCsv('')}>
+                      Hide CSV
+                    </Button>
+                  ) : null}
+                </ButtonGroup>
+                {auditCsv ? (
+                  <Stack space="space.050">
+                    <Label labelFor="audit-csv-output">Audit CSV (copyable)</Label>
+                    <TextArea
+                      id="audit-csv-output"
+                      label="Audit CSV (copyable)"
+                      value={auditCsv}
+                      minimumRows={6}
+                      onChange={() => { }}
+                    />
+                  </Stack>
+                ) : null}
               </Stack>
             ) : (
               <EmptyState
@@ -654,6 +727,15 @@ const App = () => {
               <Button isDisabled={busy} onClick={handleHealthCheck}>
                 Run Health Check
               </Button>
+              {data.isAdmin !== false ? (
+                <Button
+                  appearance="subtle"
+                  isDisabled={busy || !targetProjectKey || !targetSpaceId}
+                  onClick={handleSetupDemoEnvironment}
+                >
+                  Set Up Demo Environment
+                </Button>
+              ) : null}
             </ButtonGroup>
 
             {healthChecks.length > 0 ? (
@@ -673,7 +755,7 @@ const App = () => {
 
             <Heading size="medium">Sample Project Seeder</Heading>
             <Text>
-              Load original construction sample records into the selected (or first accessible) Jira project and Confluence space.
+              Load original construction sample records into the selected Jira project and Confluence space.
               Remove Sample clears tracked sample records and their Forge SQL analysis. If Jira or Confluence returns 404, the remote resource may be deleted or hidden and cannot be verified.
             </Text>
             <Text>

@@ -33,7 +33,7 @@ flowchart TB
     TWG["Teamwork Graph API<br/>reviewerRouter.js & teamworkGraphContext.js (JQL fallback)"]
   end
 
-  subgraph RovoMCP["Rovo Agent & External MCP (10 Tools)"]
+  subgraph RovoMCP["Rovo Agent & External MCP (11 Tools)"]
     Rovo["rovo:agent + rovo:skill + rovo:mcp"]
     Handler["src/rovo-rfi.js"]
   end

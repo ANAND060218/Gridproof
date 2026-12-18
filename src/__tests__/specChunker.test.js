@@ -98,4 +98,34 @@ describe('chunkSpecPage', () => {
     expect(chunks[0].sectionNumber).toBe('23 05 00');
     expect(chunks[0].text).toContain('1.5 m clearance');
   });
+
+  it('chunks free-form Confluence ADF pages by heading nodes when MasterFormat numbers are absent', () => {
+    const body = JSON.stringify({
+      type: 'doc',
+      content: [
+        { type: 'heading', content: [{ type: 'text', text: 'Fireproofing Basis of Design' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Provide 2 hr UL 1479 tested penetration sealants.' }] },
+        { type: 'heading', content: [{ type: 'text', text: 'Submittal Requirements' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Submit product data sheets prior to rough-in.' }] },
+      ],
+    });
+    const chunks = chunkSpecPage({ pageId: 'page-free', pageTitle: 'Design Narrative', versionNumber: 1, body });
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0]).toMatchObject({ sectionNumber: 'Section 1', title: 'Fireproofing Basis of Design' });
+    expect(chunks[1]).toMatchObject({ sectionNumber: 'Section 2', title: 'Submittal Requirements' });
+  });
+
+  it('chunks headingless plain text into ~800-char Section chunks', () => {
+    const paraA = 'A'.repeat(500);
+    const paraB = 'B'.repeat(500);
+    const chunks = chunkSpecPage({
+      pageId: 'page-plain',
+      pageTitle: 'Plain Spec',
+      versionNumber: 1,
+      body: `${paraA}\n\n${paraB}`,
+    });
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0].sectionNumber).toBe('Section 1');
+    expect(chunks[1].sectionNumber).toBe('Section 2');
+  });
 });

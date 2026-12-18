@@ -510,12 +510,22 @@ function uniqueCitations(citations) {
   return [...new Map(citations.map((citation) => [citation.marker, citation])).values()];
 }
 
-function matchPrecedents(questionText, approvedPrecedents = [], { page } = {}) {
+function matchPrecedents(questionText, approvedPrecedents = [], { page, projectKey } = {}) {
   if (!Array.isArray(approvedPrecedents) || approvedPrecedents.length === 0) {
     return [];
   }
+  const normalizedProject = typeof projectKey === 'string' && projectKey.trim()
+    ? projectKey.trim().toUpperCase()
+    : null;
+  const scoped = normalizedProject
+    ? approvedPrecedents.filter((precedent) => {
+        const key = String(precedent?.issueKey ?? '');
+        const prefix = key.includes('-') ? key.split('-')[0].toUpperCase() : null;
+        return !prefix || prefix === normalizedProject;
+      })
+    : approvedPrecedents;
   const terms = getTerms(questionText);
-  return approvedPrecedents
+  return scoped
     .map((precedent) => {
       const text = `${precedent.question ?? ''} ${precedent.answer ?? ''}`.toLowerCase();
       const score = terms.reduce((sum, term) => sum + (text.includes(term) ? 1 : 0), 0);
@@ -648,7 +658,7 @@ export async function retrieveRfiEvidence({
 
   const primarySpec = specSources[0];
   const primaryPage = pages.find((candidate) => candidate.id === primarySpec.pageId);
-  const matchedPrecedents = matchPrecedents(questionText, approvedPrecedents, { page: primaryPage });
+  const matchedPrecedents = matchPrecedents(questionText, approvedPrecedents, { page: primaryPage, projectKey });
   const evidenceRows = buildEvidenceRows({
     sources,
     governingSource: precedence.winner.title,

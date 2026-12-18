@@ -3,6 +3,7 @@ import {
   findSupersededValueConflicts,
   verifyDraftCitations,
 } from '../services/citationVerifier';
+import { analyzeDiscrepancies } from '../services/discrepancyEngine';
 
 describe('verifyDraftCitations', () => {
   const citations = [{
@@ -132,5 +133,45 @@ describe('verifyDraftCitations', () => {
     };
     expect(findSupersededValueConflicts('Use a 225 mm slab [SRFI-1].', coDiscrepancy)).toHaveLength(1);
     expect(findSupersededValueConflicts('Supersede 225 mm with 250 mm [SRFI-1].', coDiscrepancy)).toEqual([]);
+  });
+
+  it('blocks superseded 225 mm using the real output of analyzeDiscrepancies() (hasDiscrepancy without detected)', () => {
+    const realDiscrepancy = analyzeDiscrepancies([
+      {
+        type: 'Approved Change Order',
+        title: 'CO-04 slab revision',
+        issueKey: 'SRFI-1',
+        text: 'Supersede the typical 225 mm slab thickness with a 250 mm slab.',
+      },
+      {
+        type: 'Specification Section',
+        title: '03 30 00 Cast-in-Place Concrete',
+        versionNumber: 2,
+        text: 'Typical Level 3 floor slabs are 225 mm thick.',
+      },
+      {
+        type: 'Drawing Note',
+        title: 'RFI Question',
+        text: 'Drawing S-204 shows a 200 mm slab.',
+      },
+    ], { governingSource: 'CO-04 slab revision' });
+
+    expect(realDiscrepancy.hasDiscrepancy).toBe(true);
+    expect(realDiscrepancy.detected).toBeUndefined();
+    expect(findSupersededValueConflicts('Use a 225 mm slab [SRFI-1].', realDiscrepancy)).toHaveLength(1);
+    expect(findSupersededValueConflicts('Use a 250 mm slab [SRFI-1].', realDiscrepancy)).toEqual([]);
+  });
+
+  it('verifies fire-rating hours and UL/ASTM standard codes against cited sources', () => {
+    const fireCitations = [{
+      id: 'SPEC-07-84-00',
+      pageId: 'p-fire',
+      pageTitle: 'Firestopping Spec',
+      versionNumber: 2,
+      text: 'Provide a 2 hr tested system per UL 1479 and ASTM E814.',
+    }];
+    expect(verifyDraftCitations('Install a 2 hours assembly per UL 1479 [SPEC-07-84-00].', fireCitations).verified).toBe(true);
+    expect(verifyDraftCitations('Install a 3 hr assembly per UL 1479 [SPEC-07-84-00].', fireCitations).verified).toBe(false);
+    expect(verifyDraftCitations('Install a 2 hr assembly per UL 9999 [SPEC-07-84-00].', fireCitations).verified).toBe(false);
   });
 });

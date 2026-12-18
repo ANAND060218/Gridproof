@@ -96,19 +96,50 @@ function formatRecord(record, issue) {
   };
 }
 
+async function fetchVisibleIssuesBatched(issueKeys) {
+  const map = new Map();
+  const uniqueKeys = [...new Set(issueKeys.filter(Boolean))];
+  for (let i = 0; i < uniqueKeys.length; i += 50) {
+    const batch = uniqueKeys.slice(i, i + 50);
+    const jql = `key in (${batch.map((k) => `"${k}"`).join(', ')})`;
+    let batchOk = false;
+    try {
+      const response = await api.asUser().requestJira(
+        route`/rest/api/3/search/jql?jql=${jql}&maxResults=${batch.length}&fields=summary,project,status,assignee`,
+      );
+      if (response?.ok) {
+        const result = await response.json();
+        if (Array.isArray(result?.issues)) {
+          batchOk = true;
+          for (const issue of result.issues) {
+            if (issue?.key) {
+              map.set(issue.key, issue);
+            }
+          }
+        }
+      }
+    } catch {
+      batchOk = false;
+    }
+    if (!batchOk) {
+      const fallback = await Promise.all(batch.map(async (key) => ({
+        issueKey: key,
+        issue: await getVisibleIssue(key),
+      })));
+      for (const { issueKey, issue } of fallback) {
+        if (issue) {
+          map.set(issueKey, issue);
+        }
+      }
+    }
+  }
+  return map;
+}
+
 async function findVisibleRfiRecords() {
   const storedRecords = await listRfiRecords(100);
   const storedByKey = new Map(storedRecords.map((record) => [record.issue_key, record]));
-  const issueByKey = new Map();
-  const storedIssues = await Promise.all(storedRecords.map(async (record) => ({
-    issueKey: record.issue_key,
-    issue: await getVisibleIssue(record.issue_key),
-  })));
-  for (const { issueKey, issue } of storedIssues) {
-    if (issue) {
-      issueByKey.set(issueKey, issue);
-    }
-  }
+  const issueByKey = await fetchVisibleIssuesBatched(storedRecords.map((record) => record.issue_key));
   const searchResult = await searchRfiIssueCandidates();
   const candidateIssues = Array.isArray(searchResult) ? searchResult : searchResult.issues;
   const searchTruncated = Array.isArray(searchResult) ? false : Boolean(searchResult.truncated);
