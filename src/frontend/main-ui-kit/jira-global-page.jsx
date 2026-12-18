@@ -51,6 +51,12 @@ const kpiCardStyle = xcss({
   borderWidth: 'border.width',
   borderRadius: 'border.radius.100',
   padding: 'space.150',
+  flexGrow: 1,
+  minWidth: '180px',
+});
+
+const fullWidthBoxStyle = xcss({
+  width: '100%',
 });
 
 const chartCardStyle = xcss({
@@ -59,9 +65,10 @@ const chartCardStyle = xcss({
   borderStyle: 'solid',
   borderWidth: 'border.width',
   borderRadius: 'border.radius.200',
-  padding: 'space.150',
-  minWidth: '280px',
-  width: '48%',
+  padding: 'space.200',
+  flexGrow: 1,
+  minWidth: '300px',
+  width: '50%',
 });
 
 const settingsCardStyle = xcss({
@@ -74,14 +81,13 @@ const settingsCardStyle = xcss({
 });
 
 const settingsFormColumnStyle = xcss({
-  maxWidth: '700px',
-  width: '100%',
+  flexGrow: 2,
+  minWidth: '360px',
 });
 
 const settingsSideColumnStyle = xcss({
+  flexGrow: 1,
   minWidth: '280px',
-  maxWidth: '420px',
-  width: '100%',
 });
 
 const saveBarStyle = xcss({
@@ -153,6 +159,9 @@ const App = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [disciplineFilter, setDisciplineFilter] = useState('all');
   const [projectFilter, setProjectFilter] = useState('all');
+  const [clockFilter, setClockFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('default');
 
   const [targetProjectKey, setTargetProjectKey] = useState('');
   const [targetSpaceId, setTargetSpaceId] = useState('');
@@ -197,18 +206,32 @@ const App = () => {
     setError('');
     setResult('');
     try {
-      const payload = actionName === 'loadSampleProject'
-        ? {
+      if (actionName === 'loadSampleProject') {
+        await invoke('savePlumblineSettings', {
           targetProjectKey: targetProjectKey || null,
           targetSpaceId: targetSpaceId || null,
-        }
-        : undefined;
-      const actionResult = await invoke(actionName, payload);
-      if (actionResult.testRfiKey) {
+          rfiProjects: targetProjectKey ? [targetProjectKey] : [],
+          rfiIssueTypes,
+          replyMode,
+          responseDays,
+          holidays,
+          llmEnabled,
+          syncNativeJiraFields,
+          coordinatorGroup: coordinatorGroup.trim() || null,
+          reviewerGroup: reviewerGroup.trim() || null,
+        });
+        const actionResult = await invoke('loadSampleProject', {
+          targetProjectKey: targetProjectKey || null,
+          targetSpaceId: targetSpaceId || null,
+        });
+        await invoke('indexConfiguredSpecs');
+        const health = await invoke('runHealthCheck');
+        setHealthChecks(health.checks ?? []);
         setResult(
-          `Created ${actionResult.resourceCount} resources in ${actionResult.projectName} (${actionResult.projectKey}). Test RFI: ${actionResult.testRfiKey}; approved change order: ${actionResult.changeOrderKey}.`,
+          `Created ${actionResult.resourceCount} resources in ${actionResult.projectName} (${actionResult.projectKey}), indexed specs, and ran health check. Test RFI: ${actionResult.testRfiKey}; approved change order: ${actionResult.changeOrderKey}.`,
         );
       } else {
+        const actionResult = await invoke(actionName);
         const unconfirmed = actionResult.unconfirmedResources ?? [];
         setResult(
           `Removed ${actionResult.removed} recorded sample resources and cleared ${actionResult.clearedAnalyses ?? 0} stored sample analysis record(s).`
@@ -282,39 +305,6 @@ const App = () => {
     }
   };
 
-  const handleSetupDemoEnvironment = async () => {
-    setBusy(true);
-    setError('');
-    setResult('');
-    try {
-      await invoke('savePlumblineSettings', {
-        targetProjectKey: targetProjectKey || null,
-        targetSpaceId: targetSpaceId || null,
-        rfiProjects: targetProjectKey ? [targetProjectKey] : [],
-        rfiIssueTypes,
-        replyMode,
-        responseDays,
-        holidays,
-        llmEnabled,
-        syncNativeJiraFields,
-        coordinatorGroup: coordinatorGroup.trim() || null,
-        reviewerGroup: reviewerGroup.trim() || null,
-      });
-      if (!data?.sampleStatus?.loaded) {
-        await invoke('loadSampleProject', { targetProjectKey: targetProjectKey || null, targetSpaceId: targetSpaceId || null });
-      }
-      await invoke('indexConfiguredSpecs');
-      const health = await invoke('runHealthCheck');
-      setHealthChecks(health.checks ?? []);
-      await refresh();
-      setResult('Demo environment configured, sample loaded, specs indexed, and health check completed.');
-    } catch (actionError) {
-      setError(actionError.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCreateSpecGapTask = async (spot) => {
     setBusy(true);
     setError('');
@@ -351,6 +341,22 @@ const App = () => {
   }
 
   const allRows = data.rows ?? [];
+  const getClockBucket = (row) => {
+    if (row.analysisStatus === 'replied' || row.clockSummary?.status === 'closed') return 'closed';
+    if (row.clockSummary?.overdue) return 'overdue';
+    if (row.clockSummary?.status === 'paused') return 'paused';
+    if (
+      row.clockSummary
+      && Number.isInteger(row.clockSummary.responseDays)
+      && Number.isInteger(row.clockSummary.elapsedBusinessDays)
+      && (row.clockSummary.responseDays - row.clockSummary.elapsedBusinessDays) <= 1
+    ) {
+      return 'due_soon';
+    }
+    return 'on_track';
+  };
+
+  const query = searchQuery.trim().toLowerCase();
   const filteredRows = allRows.filter((row) => {
     if (statusFilter !== 'all' && row.analysisStatus !== statusFilter) {
       return false;
@@ -361,10 +367,37 @@ const App = () => {
     if (projectFilter !== 'all' && row.projectKey !== projectFilter) {
       return false;
     }
+    if (clockFilter !== 'all' && getClockBucket(row) !== clockFilter) {
+      return false;
+    }
+    if (query) {
+      const haystack = `${row.issueKey ?? ''} ${row.summary ?? ''} ${row.governingSource ?? ''} ${row.ballInCourt ?? ''}`.toLowerCase();
+      if (!haystack.includes(query)) {
+        return false;
+      }
+    }
     return true;
   });
 
-  const tableRows = filteredRows.map((row) => ({
+  const sortedRows = [...filteredRows].sort((a, b) => {
+    if (sortBy === 'deadline_asc') {
+      const da = a.clockSummary?.deadlineDate ?? '9999-12-31';
+      const db = b.clockSummary?.deadlineDate ?? '9999-12-31';
+      return da.localeCompare(db);
+    }
+    if (sortBy === 'key_asc') {
+      return String(a.issueKey ?? '').localeCompare(String(b.issueKey ?? ''), undefined, { numeric: true });
+    }
+    if (sortBy === 'key_desc') {
+      return String(b.issueKey ?? '').localeCompare(String(a.issueKey ?? ''), undefined, { numeric: true });
+    }
+    if (sortBy === 'status') {
+      return String(a.analysisStatus ?? '').localeCompare(String(b.analysisStatus ?? ''));
+    }
+    return 0;
+  });
+
+  const tableRows = sortedRows.map((row) => ({
     key: row.issueKey,
     cells: [
       {
@@ -463,7 +496,7 @@ const App = () => {
           <Inline space="space.150" alignBlock="center">
             <Image src={gridproofLogo} alt="gridproof logo" width="40px" height="40px" />
             <Stack space="space.050">
-              <Heading size="large">gridproof RFI Desk</Heading>
+              <Heading size="large">Construction RFI Control Tower</Heading>
               <Text>Verified construction RFI citations, contract clocks, and engineer sign-off.</Text>
             </Stack>
           </Inline>
@@ -485,7 +518,7 @@ const App = () => {
         </SectionMessage>
       ) : null}
 
-      <Inline space="space.150">
+      <Inline space="space.150" grow="fill" shouldWrap>
         <Box xcss={kpiCardStyle}>
           <Stack space="space.025">
             <Text>Open RFIs</Text>
@@ -550,7 +583,13 @@ const App = () => {
 
         <TabPanel>
           <Stack space="space.200">
-            <Inline space="space.150">
+            <Inline space="space.150" alignBlock="end" shouldWrap>
+              <Textfield
+                label="Search"
+                placeholder="Filter by RFI key, summary, or spec..."
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
               <Select
                 label="Status"
                 value={{ label: statusFilter === 'all' ? 'All statuses' : (STATUS_LABEL[statusFilter] ?? statusFilter), value: statusFilter }}
@@ -579,6 +618,29 @@ const App = () => {
                 onChange={(option) => setDisciplineFilter(option?.value ?? 'all')}
               />
               <Select
+                label="Contract Clock"
+                value={{
+                  label: {
+                    all: 'All clocks',
+                    overdue: 'Overdue',
+                    due_soon: 'Due Soon',
+                    on_track: 'On Track',
+                    paused: 'Paused',
+                    closed: 'Closed',
+                  }[clockFilter] ?? 'All clocks',
+                  value: clockFilter,
+                }}
+                options={[
+                  { label: 'All clocks', value: 'all' },
+                  { label: 'Overdue', value: 'overdue' },
+                  { label: 'Due Soon', value: 'due_soon' },
+                  { label: 'On Track', value: 'on_track' },
+                  { label: 'Paused', value: 'paused' },
+                  { label: 'Closed', value: 'closed' },
+                ]}
+                onChange={(option) => setClockFilter(option?.value ?? 'all')}
+              />
+              <Select
                 label="Project"
                 value={{ label: projectFilter === 'all' ? 'All projects' : projectFilter, value: projectFilter }}
                 options={[
@@ -587,6 +649,42 @@ const App = () => {
                 ]}
                 onChange={(option) => setProjectFilter(option?.value ?? 'all')}
               />
+              <Select
+                label="Sort By"
+                value={{
+                  label: {
+                    default: 'Default order',
+                    deadline_asc: 'Deadline (soonest first)',
+                    key_asc: 'RFI Key (A → Z)',
+                    key_desc: 'RFI Key (Z → A)',
+                    status: 'Status',
+                  }[sortBy] ?? 'Default order',
+                  value: sortBy,
+                }}
+                options={[
+                  { label: 'Default order', value: 'default' },
+                  { label: 'Deadline (soonest first)', value: 'deadline_asc' },
+                  { label: 'RFI Key (A → Z)', value: 'key_asc' },
+                  { label: 'RFI Key (Z → A)', value: 'key_desc' },
+                  { label: 'Status', value: 'status' },
+                ]}
+                onChange={(option) => setSortBy(option?.value ?? 'default')}
+              />
+              {(searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all' || clockFilter !== 'all' || projectFilter !== 'all' || sortBy !== 'default') ? (
+                <Button
+                  appearance="subtle"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setStatusFilter('all');
+                    setDisciplineFilter('all');
+                    setClockFilter('all');
+                    setProjectFilter('all');
+                    setSortBy('default');
+                  }}
+                >
+                  Clear Filters
+                </Button>
+              ) : null}
             </Inline>
 
             {tableRows.length > 0 ? (
@@ -678,8 +776,9 @@ const App = () => {
                 </Text>
 
                 {allRows.length > 0 ? (
+                  <Box xcss={fullWidthBoxStyle}>
                   <Stack space="space.200">
-                    <Inline space="space.200" alignBlock="start" shouldWrap>
+                    <Inline space="space.200" alignBlock="start" grow="fill">
                       <Box xcss={chartCardStyle}>
                         <DonutChart
                           title="RFI Resolution Status"
@@ -690,7 +789,7 @@ const App = () => {
                           colorAccessor="label"
                           colorPalette={statusPalette}
                           showMarkLabels
-                          height={260}
+                          height={320}
                           hideMenu
                         />
                       </Box>
@@ -704,13 +803,13 @@ const App = () => {
                           colorAccessor="label"
                           colorPalette={['#1D7AFC', '#E34935', '#22A06B', '#8270DB', '#E2B203']}
                           showMarkLabels
-                          height={260}
+                          height={320}
                           hideMenu
                         />
                       </Box>
                     </Inline>
 
-                    <Inline space="space.200" alignBlock="start" shouldWrap>
+                    <Inline space="space.200" alignBlock="start" grow="fill">
                       <Box xcss={chartCardStyle}>
                         {sectionChartData.length > 0 ? (
                           <BarChart
@@ -720,7 +819,7 @@ const App = () => {
                             xAccessor="section"
                             yAccessor="count"
                             colorPalette={['#1D7AFC', '#008DA6', '#8270DB', '#22A06B']}
-                            height={260}
+                            height={320}
                             hideMenu
                           />
                         ) : (
@@ -745,12 +844,13 @@ const App = () => {
                             { key: 'Paused (Missing Info)', value: '#8590A2' },
                             { key: 'Overdue', value: '#E34935' },
                           ]}
-                          height={260}
+                          height={320}
                           hideMenu
                         />
                       </Box>
                     </Inline>
                   </Stack>
+                  </Box>
                 ) : null}
 
                 {hotspotRows.length > 0 ? (
@@ -832,7 +932,7 @@ const App = () => {
                   </SectionMessage>
                 ) : null}
 
-                <Inline space="space.250" alignBlock="start" shouldWrap>
+                <Inline space="space.250" alignBlock="start" grow="fill" shouldWrap>
                   <Box xcss={settingsFormColumnStyle}>
                   <Stack space="space.200">
                     <Box xcss={settingsCardStyle}>
@@ -1061,7 +1161,7 @@ const App = () => {
                       <Stack space="space.150">
                         <Heading size="medium">Sample Project Seeder</Heading>
                         <Text>
-                          Load Sample Project seeds sample Jira RFIs and Confluence specs into the selected project/space. Set Up Demo Environment saves your current settings, loads the sample if needed, re-indexes specs, and runs a health check in one click.
+                          Seeds 10 sample Jira RFIs (with 4 illustrative schematics), Confluence specs, and an approved change order into the selected project/space, indexes specs, and runs a health check. Remove Sample clears all seeded data.
                         </Text>
                         <Text>
                           {data.sampleStatus?.loaded
@@ -1079,12 +1179,6 @@ const App = () => {
                               onClick={() => runSampleAction('loadSampleProject')}
                             >
                               {busy ? 'Working...' : 'Load Sample Project'}
-                            </Button>
-                            <Button
-                              isDisabled={busy || !targetProjectKey || !targetSpaceId}
-                              onClick={handleSetupDemoEnvironment}
-                            >
-                              Set Up Demo Environment
                             </Button>
                             <Button
                               appearance="danger"

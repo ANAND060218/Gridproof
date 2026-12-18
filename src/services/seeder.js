@@ -27,10 +27,6 @@ const HISTORICAL_RFIS = [
   ['Answered RFI-02: Reinforcement cover at slab edge', 'Approved answer: Use the cover dimension shown in the governing structural detail for the applicable exposure condition.'],
   ['Answered RFI-03: Firestop at cable tray penetration', 'Approved answer: Provide a tested firestop assembly matching the rated wall, opening, and cable-tray configuration.'],
   ['Answered RFI-04: Duct clearance above corridor ceiling', 'Approved answer: Coordinate the duct elevation with the reflected ceiling plan and preserve access to the adjacent fire damper.'],
-  ['Answered RFI-05: Sleeve location at beam crossing', 'Approved answer: Do not core or sleeve through a structural beam without written structural-engineer approval.'],
-  ['Answered RFI-06: Concrete placement around embedded conduit', 'Approved answer: Secure conduit before placement and maintain the specified concrete cover.'],
-  ['Answered RFI-08: Firestop sealant at mixed services', 'Approved answer: Use a listed system applicable to all penetrating services and the rated assembly.'],
-  ['Answered RFI-09: Mechanical equipment housekeeping pad', 'Approved answer: Confirm final dimensions against the approved equipment submittal before forming the pad.'],
 ];
 
 const SHOWCASE_RFIS = [
@@ -680,108 +676,126 @@ export async function loadSampleProject({
     }
     await syncRfiProperty(overdueRfi.key);
 
-    for (let i = 0; i < SHOWCASE_RFIS.length; i += 1) {
-      const item = SHOWCASE_RFIS[i];
-      const assignee = humanAssignees.length > 0 ? humanAssignees[i % humanAssignees.length] : null;
-      const issue = await createTrackedResource({
-        resourceType: 'jira_issue',
-        projectKey: project.key,
-        create: () => createIssue(
-          project.key,
-          issueType.id,
-          item.summary,
-          item.description,
-          item.status === 'awaiting_clarification' ? null : (assignee?.accountId ?? null),
-          [`disc-${item.discipline}`],
-        ),
-        created,
-      });
-      if (item.status === 'replied') {
-        await transitionIssueToCompleted(issue.key, doneTransitionId);
-      }
-      if (item.drawingKey && SCENARIO_DRAWINGS[item.drawingKey]) {
-        await uploadSampleDrawing(issue.key, SCENARIO_DRAWINGS[item.drawingKey]);
-      }
-      const startedAt = new Date(Date.now() - item.daysAgo * 24 * 60 * 60 * 1000);
-      const marker = `SPEC-${item.sectionNumber.replace(/\s+/g, '-')}`;
-      const isClarification = item.status === 'awaiting_clarification';
-      await saveRfiAnalysis({
-        issueKey: issue.key,
-        status: item.status,
-        analysis: {
-          sample: true,
-          projectKey: project.key,
-          discipline: item.discipline,
-          urgency: item.urgency,
-          specPageId: specPage.id,
-          specPageTitle: specPage.title,
-          specVersion: specPage.version?.number ?? 2,
-          ...(isClarification
-            ? { missingInformation: item.missingInformation }
-            : {
-              governingSource: item.governingSource,
-              draft: item.draft,
-              ...(item.officialReply ? {
-                officialReply: item.officialReply,
-                approvedBy: assignee?.accountId ?? 'sample-reviewer',
-                approvedByName: assignee?.displayName ?? 'Sample Reviewer',
-                approvedAt: new Date().toISOString(),
-              } : {}),
-              evidenceComplete: true,
-              verifiedCount: 1,
-              flaggedCount: 0,
-              verifiedCitations: [{
-                marker,
-                sourceType: 'confluence',
-                pageId: specPage.id,
-                pageTitle: specPage.title,
-                versionNumber: specPage.version?.number ?? 2,
-                sectionNumber: item.sectionNumber,
-                title: item.governingSource,
-                text: item.specText,
-              }],
+    for (let start = 0; start < SHOWCASE_RFIS.length; start += 4) {
+      const batch = SHOWCASE_RFIS.slice(start, start + 4);
+      await Promise.all(
+        batch.map(async (item, offset) => {
+          const i = start + offset;
+          const assignee = humanAssignees.length > 0 ? humanAssignees[i % humanAssignees.length] : null;
+          const issue = await createTrackedResource({
+            resourceType: 'jira_issue',
+            projectKey: project.key,
+            create: () => createIssue(
+              project.key,
+              issueType.id,
+              item.summary,
+              item.description,
+              item.status === 'awaiting_clarification' ? null : (assignee?.accountId ?? null),
+              [`disc-${item.discipline}`],
+            ),
+            created,
+          });
+          const startedAt = new Date(Date.now() - item.daysAgo * 24 * 60 * 60 * 1000);
+          const marker = `SPEC-${item.sectionNumber.replace(/\s+/g, '-')}`;
+          const isClarification = item.status === 'awaiting_clarification';
+
+          await Promise.all([
+            item.status === 'replied' ? transitionIssueToCompleted(issue.key, doneTransitionId) : Promise.resolve(),
+            item.drawingKey && SCENARIO_DRAWINGS[item.drawingKey]
+              ? uploadSampleDrawing(issue.key, SCENARIO_DRAWINGS[item.drawingKey])
+              : Promise.resolve(),
+            saveRfiAnalysis({
+              issueKey: issue.key,
+              status: item.status,
+              analysis: {
+                sample: true,
+                projectKey: project.key,
+                discipline: item.discipline,
+                urgency: item.urgency,
+                specPageId: specPage.id,
+                specPageTitle: specPage.title,
+                specVersion: specPage.version?.number ?? 2,
+                ...(isClarification
+                  ? { missingInformation: item.missingInformation }
+                  : {
+                    governingSource: item.governingSource,
+                    draft: item.draft,
+                    ...(item.officialReply ? {
+                      officialReply: item.officialReply,
+                      approvedBy: assignee?.accountId ?? 'sample-reviewer',
+                      approvedByName: assignee?.displayName ?? 'Sample Reviewer',
+                      approvedAt: new Date().toISOString(),
+                    } : {}),
+                    evidenceComplete: true,
+                    verifiedCount: 1,
+                    flaggedCount: 0,
+                    verifiedCitations: [{
+                      marker,
+                      sourceType: 'confluence',
+                      pageId: specPage.id,
+                      pageTitle: specPage.title,
+                      versionNumber: specPage.version?.number ?? 2,
+                      sectionNumber: item.sectionNumber,
+                      title: item.governingSource,
+                      text: item.specText,
+                    }],
+                  }),
+                impactFlags: { costImpact: item.discipline === 'structural', scheduleImpact: item.urgency === 'high' },
+                ...(assignee && !isClarification ? {
+                  assignedReviewer: { accountId: assignee.accountId, displayName: assignee.displayName },
+                } : {}),
+              },
             }),
-          impactFlags: { costImpact: item.discipline === 'structural', scheduleImpact: item.urgency === 'high' },
-          ...(assignee && !isClarification ? {
-            assignedReviewer: { accountId: assignee.accountId, displayName: assignee.displayName },
-          } : {}),
-        },
-      });
-      await saveClockEvent({
-        issueKey: issue.key,
-        type: 'started',
-        at: startedAt,
-        details: { responseDays, holidays },
-      });
-      if (!isClarification && typeof saveVerifiedCitation === 'function') {
-        await saveVerifiedCitation({
-          issueKey: issue.key,
-          citation: {
-            pageId: specPage.id,
-            pageTitle: specPage.title,
-            versionNumber: specPage.version?.number ?? 2,
-            sectionNumber: item.sectionNumber,
-            text: item.specText,
-          },
-          verified: true,
-        });
-      }
-      if (item.status === 'replied') {
-        await saveClockEvent({
-          issueKey: issue.key,
-          type: 'closed',
-          at: new Date(),
-          details: { reason: 'Official reply approved and published.' },
-        });
-      } else if (isClarification) {
-        await saveClockEvent({
-          issueKey: issue.key,
-          type: 'paused_for_clarification',
-          at: new Date(),
-          details: { reason: 'Clarification required before analysis.' },
-        });
-      }
-      await syncRfiProperty(issue.key);
+            saveClockEvent({
+              issueKey: issue.key,
+              type: 'started',
+              at: startedAt,
+              details: { responseDays, holidays },
+            }),
+            !isClarification && typeof saveVerifiedCitation === 'function'
+              ? saveVerifiedCitation({
+                issueKey: issue.key,
+                citation: {
+                  pageId: specPage.id,
+                  pageTitle: specPage.title,
+                  versionNumber: specPage.version?.number ?? 2,
+                  sectionNumber: item.sectionNumber,
+                  text: item.specText,
+                },
+                verified: true,
+              })
+              : Promise.resolve(),
+            item.status === 'replied'
+              ? saveClockEvent({
+                issueKey: issue.key,
+                type: 'closed',
+                at: new Date(),
+                details: { reason: 'Official reply approved and published.' },
+              })
+              : isClarification
+                ? saveClockEvent({
+                  issueKey: issue.key,
+                  type: 'paused_for_clarification',
+                  at: new Date(),
+                  details: { reason: 'Clarification required before analysis.' },
+                })
+                : Promise.resolve(),
+            item.status === 'replied'
+              ? saveApprovedRuling({
+                issueKey: issue.key,
+                discipline: item.discipline,
+                governingSource: item.governingSource,
+                sourcePageId: specPage.id,
+                sourceVersion: specPage.version?.number ?? 2,
+                question: item.summary,
+                answer: item.officialReply,
+                approvedBy: assignee?.displayName ?? assignee?.accountId ?? 'Sample Reviewer',
+              })
+              : Promise.resolve(),
+          ]);
+          await syncRfiProperty(issue.key);
+        }),
+      );
     }
 
     const testRfi = await createTrackedResource({
