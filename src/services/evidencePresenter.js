@@ -18,10 +18,14 @@ export function buildEvidenceRows({
     const sourceType = source.sourceType ?? 'confluence';
     const reference = sourceType === 'jira'
       ? source.issueKey ?? source.marker
-      : `${source.sectionNumber ?? ''} ${source.pageTitle ?? ''}`.trim();
+      : sourceType === 'pdf'
+        ? source.filename ?? source.marker
+        : `${source.sectionNumber ?? ''} ${source.pageTitle ?? ''}`.trim();
     const versionOrDate = sourceType === 'jira'
       ? 'Approved in Jira'
-      : `v${source.versionNumber ?? '?'}`;
+      : sourceType === 'pdf'
+        ? 'Attached PDF'
+        : `v${source.versionNumber ?? '?'}`;
     const href = sourceType === 'jira' && source.issueKey
       ? `/browse/${source.issueKey}`
       : source.pageId

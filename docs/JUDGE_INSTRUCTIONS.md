@@ -6,7 +6,7 @@ Use any Atlassian Cloud site with **Jira** (or Jira Service Management), **Confl
 ## 2. Install & Approve All 10 Scopes
 1. Install **gridproof** into Jira using the Developer Console sharing link (`app.compatibility` unifies Jira as required and Confluence as optional).
 2. Approve the 10 requested scopes:
-   - `read:graph:issue:jira` — Read assigned work items & linked-issue relationships via Teamwork Graph (`asUser`).
+   - `read:graph:issue:jira` — Read contributor active work & workload via Teamwork Graph (`atlassianUserAssignedJiraWorkItems`, `asUser`); linked Jira issues and remote Confluence pages come from Jira REST.
    - `read:graph:user:atlassian` — Resolve reviewer account identities for Teamwork Graph queries.
    - `read:jira-user` (`allowImpersonation: true`) — Resolve project team members and exclude bot/app accounts.
    - `read:jira-work` (`allowImpersonation: true`) — Read Jira RFI issues, comments, attachments, projects, and compact `plumbline-analysis` metadata (internal `plumbline*` keys/labels are preserved for backward compatibility with existing site records).
@@ -20,7 +20,7 @@ Use any Atlassian Cloud site with **Jira** (or Jira Service Management), **Confl
 ## 3. Configure & Load Sample Data
 1. Open **Apps → gridproof RFI Desk → `Target Project & Sample`**.
 2. Explicitly choose your **Target Jira Project** (Step 1) and **Target Confluence Spec Space** (Step 2).
-3. Click **Load Sample Project** (creates v2 Confluence specs, approved change order `CO-04`, 15 answered historical RFIs, overdue sample RFI, and open `[RFI-7]`).
+3. Click **Load Sample Project** (creates v2 Confluence specs, approved change order `CO-04`, 10 sample RFIs across 4 disciplines including answered RFIs, overdue `[RFI-17]`, and open `[RFI-7]`).
 4. Click **Run Health Check** to verify green `OK` status across Jira, Confluence, Indexed Spec Chunks, and Teamwork Graph.
 
 ## 4. Test the End-to-End Flow

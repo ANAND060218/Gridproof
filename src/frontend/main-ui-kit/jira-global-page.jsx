@@ -1047,7 +1047,7 @@ const App = () => {
                               onChange={(event) => setLlmEnabled(Boolean(event?.target?.checked))}
                             />
                           </Inline>
-                          <Text>Daily cap 50 calls. Falls back automatically to deterministic cited drafting when disabled or capped.</Text>
+                          <Text>Daily cap {saved.llmDailyCap ?? 50} calls. Falls back automatically to deterministic cited drafting when disabled or capped.</Text>
                         </Stack>
                         <Stack space="space.025">
                           <Inline spread="space-between" alignBlock="center">

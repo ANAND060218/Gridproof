@@ -11,7 +11,7 @@ gridproof exposes **11** permission-filtered tools through **Rovo** (`rovo:agent
 | `rfi-stats` | Group visible RFIs by `discipline`, `status`, or `project` | `groupBy` (optional) |
 | `get-spec-hotspots` | List spec sections generating the most RFIs | — |
 | `check-ruling-freshness` | Check whether similar approved rulings cite an older spec version | `issueKey` (required, e.g. `RFI-7`) |
-| `get-related-work` | Surface connected Jira issues, Confluence pages, and contributors via Teamwork Graph (with Jira fallback) | `issueKey` (required, e.g. `RFI-7`) |
+| `get-related-work` | Retrieve contributor active work via Teamwork Graph (`atlassianUserAssignedJiraWorkItems`) plus linked Jira issues and remote Confluence links via Jira REST | `issueKey` (required, e.g. `RFI-7`) |
 | `get-rfi-evidence` | Return ranked evidence rows, Confluence URLs, pinned versions, and completeness metadata | `issueKey` (required, e.g. `RFI-7`) |
 | `analyze-rfi` | Queue background evidence retrieval and reviewer routing (never approves or publishes) | `issueKey` (required), `force` (optional) |
 | `verify-rfi-draft` | Fact-check candidate reply text against verified citations and governing precedence rules (never publishes) | `issueKey` (required), `candidateText` (required) |

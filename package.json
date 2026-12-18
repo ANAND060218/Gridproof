@@ -2,7 +2,7 @@
   "name": "gridproof",
   "private": true,
   "scripts": {
-    "build": "forge build",
+    "build": "npm run build:frame && forge build",
     "build:frame": "esbuild src/frontend/rfi-report-frame/src.js --bundle --outfile=src/frontend/rfi-report-frame/bundle.js",
     "test": "jest --runInBand"
   },

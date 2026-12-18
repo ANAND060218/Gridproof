@@ -73,7 +73,9 @@ describe('gridproof deterministic verification test suite', () => {
       )),
       '',
     ];
-    fs.writeFileSync(path.resolve(__dirname, '../../docs/BENCHMARK.md'), md.join('\n'), 'utf8');
+    if (process.env.UPDATE_BENCHMARK_DOC === '1') {
+      fs.writeFileSync(path.resolve(__dirname, '../../docs/BENCHMARK.md'), md.join('\n'), 'utf8');
+    }
   });
 
   test('CitationVerifier confusion matrix over labelled valid and invalid claims', () => {

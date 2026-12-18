@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { ensureRfiSchema, listClockEvents, listRfiRecords, saveRfiAnalysis } from './rfiStore';
-import { addBusinessDays, summarizeContractClock } from './contractClock';
+import { addBusinessDays, normalizeClockEvents, summarizeContractClock } from './contractClock';
 
 const OPEN_STATUSES = new Set(['awaiting_clarification', 'evidence_pending', 'awaiting_review']);
 
@@ -34,10 +34,7 @@ export async function runDueSoonReminders({ now = new Date() } = {}) {
 
     const holidays = start.details.holidays ?? [];
     const clockSummary = summarizeContractClock({
-      events: events.map(({ type, at }) => ({
-        type,
-        at: `${at.replace(' ', 'T')}Z`,
-      })),
+      events: normalizeClockEvents(events),
       responseDays: start.details.responseDays,
       now,
       holidays,

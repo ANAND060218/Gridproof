@@ -543,6 +543,7 @@ function matchPrecedents(questionText, approvedPrecedents = [], { page, projectK
       );
       return {
         issueKey: precedent.issueKey,
+        sourcePageId: precedent.sourcePageId ?? null,
         discipline: precedent.discipline ?? null,
         governingSource: precedent.governingSource ?? null,
         answer: precedent.answer,
@@ -616,6 +617,8 @@ export async function retrieveRfiEvidence({
     .filter((pdf) => pdf?.hasText && pdf?.extractedText)
     .map((pdf, index) => ({
       marker: `PDF-${index + 1}`,
+      sourceType: 'pdf',
+      filename: pdf.filename,
       type: 'Drawing Note',
       title: `${pdf.filename} (Attached PDF)`,
       text: pdf.extractedText,

@@ -1,11 +1,14 @@
 # gridproof
 
+![gridproof Banner](docs/screenshots/gridproof-banner.png)
+
 [![CI](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml/badge.svg)](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml)
 ![Runs on Atlassian](https://img.shields.io/badge/Forge-Runs%20on%20Atlassian-0052CC)
 ![Tests](https://img.shields.io/badge/Jest-32%20suites%20%7C%20140%20tests-2ea44f)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 **Category:** Apps for Specialized Industries (Construction / AEC)  
-**Bonus Prizes Targeted:** Best Agents (Rovo), Best App with Atlassian MCP, Best Teamwork Graph Integration
+**Bonus Prizes Targeted:** Best Agents (Rovo), Best App with Atlassian MCP, Best Teamwork Graph Integration, Best Marketplace Published App
 
 **Every measurement, fire rating, standard code, and spec section reference in a construction RFI draft is verified against a pinned Confluence specification version or approved change order, the contract clock keeps business-day time, and a named engineer signs off before any official reply is published.**
 
@@ -53,7 +56,24 @@ flowchart LR
 |---|---|---|---|
 | **Best Agents** | `rovo:agent`, `rovo:skill`, 11 `action` modules | `manifest.yml`, `src/rovo-rfi.js`, `skills/rfi-desk/SKILL.md` | Open **Ask Rovo → gridproof RFI Desk** and ask for RFI status, evidence, `verify-rfi-draft`, or safe `analyze-rfi` queueing |
 | **Best App with Atlassian MCP** | `rovo:mcp` (11 tools) | `manifest.yml`, `src/rovo-rfi.js`, `skill.md` | Enable tools in Atlassian Admin → Connected apps → gridproof → Tools; connect Claude Desktop/Cursor (see `skill.md`) |
-| **Best Teamwork Graph Integration** | `read:graph:issue:jira`, `read:graph:user:atlassian` | `src/services/reviewerRouter.js`, `src/services/teamworkGraphContext.js` | View **Suggested Reviewer** workload and **Related Work (Teamwork Graph Provenance)** on an RFI or call `get-related-work` |
+| **Best Teamwork Graph Integration** | `read:graph:issue:jira`, `read:graph:user:atlassian` | `src/services/reviewerRouter.js`, `src/services/teamworkGraphContext.js` | View **Suggested Reviewer** workload and **Contributor Active Work (Teamwork Graph)** on an RFI or call `get-related-work` |
+| **Best Marketplace Published App** | Production Forge app + Privacy/Docs/Support | `manifest.yml`, `docs/PRIVACY.md`, `docs/QUICKSTART.md`, `LICENSE` | Free Forge app packaged 100% `Runs on Atlassian` with Marketplace review ticket & sharing link |
+
+---
+
+## Screenshots
+
+| Construction RFI Control Tower (`RFI Log` + KPIs) | 4-Chart Analytics (`Spec Hotspots`) |
+|---|---|
+| ![Control Tower](docs/screenshots/control-tower.png) | ![Spec Hotspots Charts](docs/screenshots/spec-hotspots-charts.png) |
+
+| Issue Panel: Teamwork Graph Provenance | Issue Panel: Sign-Off, Decision Register & PDF |
+|---|---|
+| ![Teamwork Graph](docs/screenshots/issue-panel-twg.png) | ![Sign-Off and PDF](docs/screenshots/issue-panel-signoff.png) |
+
+| Settings Cards + Rovo Agent (`gridproof RFI Desk`) | Confluence `gridproof RFI Decision Register` |
+|---|---|
+| ![Rovo and Settings](docs/screenshots/rovo-and-settings.png) | ![Confluence Decision Register](docs/screenshots/confluence-decision-register.png) |
 
 ---
 
@@ -76,12 +96,22 @@ flowchart LR
 
 ---
 
-## Honest Limitations & Scope Justification
+## Known Limitations & Scope
 - **No external egress / `Runs on Atlassian`:** Uses `rovo:agent`, `rovo:skill`, and `rovo:mcp` without an external A2A `rovo:agentConnector` server.
-- **Drawings & Scanned PDFs:** Vector `.pdf` and `.docx` attachments are parsed (`pdfExtractor.js`, `docxExtractor.js`), and the sample includes a bundled SVG schematic (`s204-slab-schematic.svg`); scanned/raster PDFs, encrypted PDFs, and binary CAD/DWG files are flagged rather than guessed.
-- **Optional Forge LLM:** `llmEnabled` defaults to `false` (deterministic cited drafting + Rovo AI) so sites without Forge LLM billing work at zero cost; admins can opt in under **Setup Wizard (Step 3c)**.
+- **Verifier Scope:** `citationVerifier.js` checks whole-token numbers, units, section codes, and standards (`25 mm` vs `225 mm`)—not semantic prose misstatements that contain no digits.
+- **Drawings & Scanned PDFs:** Vector `.pdf` and `.docx` attachments are parsed (`pdfExtractor.js`, `docxExtractor.js`), and the sample includes bundled site photo + measured drawing pairs (`src/assets/scenarios/scenarioMediaData.js`); scanned/raster PDFs, encrypted PDFs, and binary CAD/DWG files are flagged rather than guessed.
+- **Optional Forge LLM:** `llmEnabled` defaults to `false` (deterministic cited drafting + Rovo AI) so sites without Forge LLM billing work at zero cost; admins can opt in under **Target Project & Sample → Automation & AI**.
 - **Exact-Unit Citation Gate:** By design, `citationVerifier.js` requires exact matching units/numbers from the cited source (unlike `discrepancyEngine.js`, which normalizes `1 inch == 25.4 mm` when comparing cross-document values).
+- **Scheduled Reminders (`asApp()`):** `dueSoonReminder.js` intentionally runs with `api.asApp()` because scheduled triggers have no user session, and scans the latest 100 stored RFIs.
+- **Backward-Compatible Internal Keys:** Internal `plumbline*` storage, property, resolver, and label identifiers (`plumbline-analysis`, `plumbline_config`, `plumbline.approval`, `plumbline-rfi`, `plumbline-sample`, `savePlumblineSettings`) are intentionally retained so existing site records are never orphaned.
 - **Confluence Write & Seeder Scopes:** `write:page:confluence` (`allowImpersonation: true`) powers **Log Ruling to Confluence** (`gridproof RFI Decision Register`) and **Load Sample Project**; `delete:page:confluence` is used **only** by **Remove Sample**.
+
+---
+
+## Privacy & Support
+- **Privacy Policy:** [docs/PRIVACY.md](docs/PRIVACY.md)
+- **Quickstart & Judge Guide:** [docs/QUICKSTART.md](docs/QUICKSTART.md) | [docs/JUDGE_INSTRUCTIONS.md](docs/JUDGE_INSTRUCTIONS.md)
+- **Issues / Support:** [GitHub Issues](https://github.com/ANAND060218/Gridproof/issues)
 
 ---
 

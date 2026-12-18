@@ -17,4 +17,6 @@
 - `read:jira-user`: Search assignable human reviewers in a Jira project.
 - `read:jira-work`, `write:jira-work`: Read RFIs/change orders, write `plumbline-analysis` property, assign reviewers, post official/audit comments, and create Spec Gap tasks.
 - `read:page:confluence`, `read:space:confluence`: Read and index Confluence specification pages pinned to exact page versions.
-- `write:page:confluence`, `delete:page:confluence`: Used **only** by the **Load Sample Project** / **Remove Sample** demo seeder.
+- `read:confluence-content.summary`: Detect Confluence specification page updates (`avi:confluence:updated:page`) to flag stale rulings.
+- `write:page:confluence`: Used by **Log Ruling to Confluence** (`gridproof RFI Decision Register`) and **Load Sample Project** (seeds sample specification pages).
+- `delete:page:confluence`: Used **only** by **Remove Sample** to delete seeded sample pages.

@@ -95,8 +95,16 @@ async function queryTeamworkGraphOpenWork(accountId, userId, { discipline = 'unc
   }
 }
 
+function sanitizeJqlLiteral(value) {
+  return String(value ?? '').replace(/[\\"]/g, '');
+}
+
 async function queryJiraOpenWorkFallback(accountId, userId) {
-  const jql = `assignee = "${accountId}" AND statusCategory != Done`;
+  const safeAccountId = sanitizeJqlLiteral(accountId);
+  if (!safeAccountId) {
+    return null;
+  }
+  const jql = `assignee = "${safeAccountId}" AND statusCategory != Done`;
   const response = await api.asUser(userId).requestJira(
     route`/rest/api/3/search/jql?jql=${jql}&maxResults=25&fields=status`,
   );
@@ -108,8 +116,11 @@ async function queryJiraOpenWorkFallback(accountId, userId) {
 }
 
 async function findHistoricalCandidates({ projectKey, discipline, issueKey, userId, botIgnoreList = [] }) {
+  const safeProjectKey = typeof projectKey === 'string' && /^[A-Z][A-Z0-9_]{1,14}$/i.test(projectKey)
+    ? projectKey
+    : null;
   const jqlParts = [
-    projectKey ? `project = "${projectKey}"` : null,
+    safeProjectKey ? `project = "${safeProjectKey}"` : null,
     'statusCategory = Done',
     '(summary ~ "RFI" OR labels in ("rfi", "plumbline-rfi", "plumbline-sample"))',
   ].filter(Boolean);
