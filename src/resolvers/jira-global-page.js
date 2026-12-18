@@ -357,6 +357,56 @@ resolver.define('runHealthCheck', async (req) => {
   };
 });
 
+async function listProjectIssueTypes(projectId) {
+  if (!projectId) {
+    return [];
+  }
+  try {
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issuetype/project?projectId=${projectId}`,
+    );
+    if (!response?.ok) {
+      return [];
+    }
+    const items = await response.json();
+    if (!Array.isArray(items)) {
+      return [];
+    }
+    return [...new Set(items.filter((t) => !t?.subtask && t?.name).map((t) => String(t.name)))];
+  } catch {
+    return [];
+  }
+}
+
+async function listJiraGroups() {
+  try {
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/groups/picker?maxResults=50`,
+    );
+    if (!response?.ok) {
+      return [];
+    }
+    const payload = await response.json();
+    const groups = Array.isArray(payload?.groups) ? payload.groups : [];
+    return [...new Set(groups.map((g) => g?.name).filter(Boolean))];
+  } catch {
+    return [];
+  }
+}
+
+resolver.define('getProjectIssueTypes', async (req) => {
+  const projectKey = req?.payload?.projectKey;
+  if (!projectKey) {
+    return { issueTypes: [] };
+  }
+  const targets = await listAccessibleTargets().catch(() => ({ projects: [] }));
+  const project = (targets.projects ?? []).find((p) => p.key === projectKey);
+  if (!project?.id) {
+    return { issueTypes: [] };
+  }
+  return { issueTypes: await listProjectIssueTypes(project.id) };
+});
+
 resolver.define('getGlobalPageData', async (req) => {
   await ensureRfiSchema();
   const [sampleStatus, settings, targetResult, storedRecords, isAdmin] = await Promise.all([
@@ -372,6 +422,13 @@ resolver.define('getGlobalPageData', async (req) => {
     : [];
   const targets = targetResult.value;
   const visibleSettings = settingsForAccessibleTargets(settings, targets, !targetResult.error);
+  const activeProject = (targets.projects ?? []).find((p) => p.key === visibleSettings.targetProjectKey)
+    ?? (targets.projects ?? [])[0]
+    ?? null;
+  const [projectIssueTypes, availableGroups] = await Promise.all([
+    listProjectIssueTypes(activeProject?.id),
+    listJiraGroups(),
+  ]);
 
   const rows = [];
   const issueMap = new Map();
@@ -542,6 +599,8 @@ resolver.define('getGlobalPageData', async (req) => {
     sampleStatus,
     settings: visibleSettings,
     targets,
+    projectIssueTypes,
+    availableGroups,
     rows,
     specHotspots,
     summary,

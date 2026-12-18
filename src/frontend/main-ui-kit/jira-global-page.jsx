@@ -4,9 +4,12 @@ import ForgeReconciler, {
   Button,
   ButtonGroup,
   BarChart,
+  DatePicker,
   DynamicTable,
   EmptyState,
+  Grid,
   Heading,
+  HelperMessage,
   Image,
   Inline,
   Label,
@@ -20,9 +23,12 @@ import ForgeReconciler, {
   TabList,
   TabPanel,
   Tabs,
+  Tag,
+  TagGroup,
   Text,
   TextArea,
   Textfield,
+  Toggle,
   xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -45,6 +51,34 @@ const kpiCardStyle = xcss({
   borderRadius: 'border.radius.100',
   padding: 'space.150',
 });
+
+const settingsCardStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.200',
+});
+
+const saveBarStyle = xcss({
+  backgroundColor: 'color.background.accent.blue.subtlest',
+  borderColor: 'color.border.accent.blue',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.100',
+  padding: 'space.150',
+});
+
+const compactNumberBoxStyle = xcss({
+  width: '110px',
+});
+
+const REPLY_MODE_DESCRIPTIONS = {
+  auto: 'Posts a JSM customer-visible reply on Service Management projects or a standard Jira comment on Jira Software projects (human approval required).',
+  jsm_public: 'Always posts official answers as a JSM customer-visible public reply (human approval required).',
+  jira_comment: 'Always posts official answers as a standard Jira issue comment (human approval required).',
+};
 
 const STATUS_APPEARANCE = {
   awaiting_clarification: 'moved',
@@ -99,14 +133,17 @@ const App = () => {
 
   const [targetProjectKey, setTargetProjectKey] = useState('');
   const [targetSpaceId, setTargetSpaceId] = useState('');
-  const [rfiIssueTypesText, setRfiIssueTypesText] = useState('rfi, request for information');
+  const [rfiIssueTypes, setRfiIssueTypes] = useState(['rfi', 'request for information']);
+  const [projectIssueTypes, setProjectIssueTypes] = useState([]);
   const [replyMode, setReplyMode] = useState('auto');
   const [responseDays, setResponseDays] = useState('5');
-  const [holidaysText, setHolidaysText] = useState('');
+  const [holidays, setHolidays] = useState([]);
+  const [holidayPickerValue, setHolidayPickerValue] = useState('');
   const [llmEnabled, setLlmEnabled] = useState(false);
   const [syncNativeJiraFields, setSyncNativeJiraFields] = useState(false);
   const [coordinatorGroup, setCoordinatorGroup] = useState('');
   const [reviewerGroup, setReviewerGroup] = useState('');
+  const [showPermissions, setShowPermissions] = useState(false);
   const [healthChecks, setHealthChecks] = useState([]);
   const [auditCsv, setAuditCsv] = useState('');
   const [gapTasks, setGapTasks] = useState({});
@@ -117,11 +154,12 @@ const App = () => {
     setTargetProjectKey(nextData?.settings?.targetProjectKey ?? '');
     setTargetSpaceId(nextData?.settings?.targetSpaceId ?? '');
     if (Array.isArray(nextData?.settings?.rfiIssueTypes)) {
-      setRfiIssueTypesText(nextData.settings.rfiIssueTypes.join(', '));
+      setRfiIssueTypes(nextData.settings.rfiIssueTypes);
     }
+    setProjectIssueTypes(Array.isArray(nextData?.projectIssueTypes) ? nextData.projectIssueTypes : []);
     setReplyMode(nextData?.settings?.replyMode ?? 'auto');
     setResponseDays(String(nextData?.settings?.responseDays ?? 5));
-    setHolidaysText(Array.isArray(nextData?.settings?.holidays) ? nextData.settings.holidays.join(', ') : '');
+    setHolidays(Array.isArray(nextData?.settings?.holidays) ? nextData.settings.holidays : []);
     setLlmEnabled(nextData?.settings?.llmEnabled === true);
     setSyncNativeJiraFields(nextData?.settings?.syncNativeJiraFields === true);
     setCoordinatorGroup(nextData?.settings?.coordinatorGroup ?? '');
@@ -174,10 +212,10 @@ const App = () => {
         targetProjectKey: targetProjectKey || null,
         targetSpaceId: targetSpaceId || null,
         rfiProjects: targetProjectKey ? [targetProjectKey] : [],
-        rfiIssueTypes: rfiIssueTypesText.split(',').map((s) => s.trim()).filter(Boolean),
+        rfiIssueTypes,
         replyMode,
         responseDays,
-        holidays: holidaysText.split(',').map((s) => s.trim()).filter(Boolean),
+        holidays,
         llmEnabled,
         syncNativeJiraFields,
         coordinatorGroup: coordinatorGroup.trim() || null,
@@ -231,10 +269,10 @@ const App = () => {
         targetProjectKey: targetProjectKey || null,
         targetSpaceId: targetSpaceId || null,
         rfiProjects: targetProjectKey ? [targetProjectKey] : [],
-        rfiIssueTypes: rfiIssueTypesText.split(',').map((s) => s.trim()).filter(Boolean),
+        rfiIssueTypes,
         replyMode,
         responseDays,
-        holidays: holidaysText.split(',').map((s) => s.trim()).filter(Boolean),
+        holidays,
         llmEnabled,
         syncNativeJiraFields,
         coordinatorGroup: coordinatorGroup.trim() || null,
@@ -620,199 +658,338 @@ const App = () => {
         </TabPanel>
 
         <TabPanel>
-          <Stack space="space.200">
-            <Heading size="medium">Setup Wizard & Target Configuration</Heading>
-            {data.isAdmin === false ? (
-              <SectionMessage appearance="warning">
-                <Text>Read-only view: Jira administrator permission is required to save settings, index specs, or load/remove sample data.</Text>
-              </SectionMessage>
-            ) : null}
-            <Stack space="space.050">
-              <Label labelFor="target-jira-project">Step 1: Target Jira Project</Label>
-              <Select
-                id="target-jira-project"
-                label="Step 1: Target Jira Project"
-                value={projectOptions.find((option) => option.value === targetProjectKey) ?? projectOptions[0]}
-                options={projectOptions}
-                onChange={(option) => setTargetProjectKey(option?.value ?? '')}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="rfi-issue-types">Step 1b: RFI Issue Type Names (comma-separated)</Label>
-              <Textfield
-                id="rfi-issue-types"
-                label="Step 1b: RFI Issue Type Names (comma-separated)"
-                value={rfiIssueTypesText}
-                onChange={(event) => setRfiIssueTypesText(event.target.value)}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="target-spec-space">Step 2: Target Confluence Spec Space</Label>
-              <Select
-                id="target-spec-space"
-                label="Step 2: Target Confluence Spec Space"
-                value={spaceOptions.find((option) => option.value === targetSpaceId) ?? spaceOptions[0]}
-                options={spaceOptions}
-                onChange={(option) => setTargetSpaceId(option?.value ?? '')}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="official-reply-mode">Step 3: Official Reply Mode</Label>
-              <Select
-                id="official-reply-mode"
-                label="Step 3: Official Reply Mode"
-                value={{ label: replyMode, value: replyMode }}
-                options={[
-                  { label: 'auto (JSM public comment or Jira comment)', value: 'auto' },
-                  { label: 'jsm_public', value: 'jsm_public' },
-                  { label: 'jira_comment', value: 'jira_comment' },
-                ]}
-                onChange={(option) => setReplyMode(option?.value ?? 'auto')}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="contract-response-days">Step 3b: Default Contract Response Window (business days)</Label>
-              <Textfield
-                id="contract-response-days"
-                label="Step 3b: Default Contract Response Window (business days)"
-                value={responseDays}
-                onChange={(event) => setResponseDays(event.target.value)}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="contract-holidays">Step 3b-ii: Contract Holidays (YYYY-MM-DD, comma-separated)</Label>
-              <Textfield
-                id="contract-holidays"
-                label="Step 3b-ii: Contract Holidays (YYYY-MM-DD, comma-separated)"
-                placeholder="2026-12-25, 2027-01-01"
-                value={holidaysText}
-                onChange={(event) => setHolidaysText(event.target.value)}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="forge-llm-mode">Step 3c: Forge LLM Drafting (Claude, daily cap 50)</Label>
-              <Select
-                id="forge-llm-mode"
-                label="Step 3c: Forge LLM Drafting (Claude, daily cap 50)"
-                value={{
-                  label: llmEnabled ? 'Enabled (Forge LLM + verification gate, extractive fallback)' : 'Disabled (deterministic extractive draft only)',
-                  value: llmEnabled ? 'enabled' : 'disabled',
-                }}
-                options={[
-                  { label: 'Enabled (Forge LLM + verification gate, extractive fallback)', value: 'enabled' },
-                  { label: 'Disabled (deterministic extractive draft only)', value: 'disabled' },
-                ]}
-                onChange={(option) => setLlmEnabled(option?.value !== 'disabled')}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="sync-native-fields">Step 3d: Native Jira Due Date & Priority Sync (opt-in)</Label>
-              <Select
-                id="sync-native-fields"
-                label="Step 3d: Native Jira Due Date & Priority Sync (opt-in)"
-                value={{
-                  label: syncNativeJiraFields ? 'Enabled (sync SLA deadline to Due date & urgency to Priority)' : 'Disabled (keep Jira native Due date & Priority untouched)',
-                  value: syncNativeJiraFields ? 'enabled' : 'disabled',
-                }}
-                options={[
-                  { label: 'Disabled (keep Jira native Due date & Priority untouched)', value: 'disabled' },
-                  { label: 'Enabled (sync SLA deadline to Due date & urgency to Priority)', value: 'enabled' },
-                ]}
-                onChange={(option) => setSyncNativeJiraFields(option?.value === 'enabled')}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="coordinator-group">Coordinator Group (optional)</Label>
-              <Textfield
-                id="coordinator-group"
-                label="Coordinator Group (optional)"
-                placeholder="e.g. rfi-coordinators (leave blank for Jira Assign permission)"
-                value={coordinatorGroup}
-                onChange={(event) => setCoordinatorGroup(event.target.value)}
-              />
-            </Stack>
-            <Stack space="space.050">
-              <Label labelFor="reviewer-group">Reviewer Group (optional)</Label>
-              <Textfield
-                id="reviewer-group"
-                label="Reviewer Group (optional)"
-                placeholder="e.g. structural-reviewers (leave blank for open reviewer mode)"
-                value={reviewerGroup}
-                onChange={(event) => setReviewerGroup(event.target.value)}
-              />
-            </Stack>
-            <ButtonGroup>
-              {data.isAdmin !== false ? (
-                <Button appearance="primary" isDisabled={busy} onClick={handleSaveSettings}>
-                  {busy ? 'Saving...' : 'Save Configuration'}
-                </Button>
-              ) : null}
-              {data.isAdmin !== false ? (
-                <Button isDisabled={busy} onClick={handleReindexSpecs}>
-                  Step 4: Re-index Specs
-                </Button>
-              ) : null}
-              <Button isDisabled={busy} onClick={handleHealthCheck}>
-                Run Health Check
-              </Button>
-              {data.isAdmin !== false ? (
-                <Button
-                  appearance="subtle"
-                  isDisabled={busy || !targetProjectKey || !targetSpaceId}
-                  onClick={handleSetupDemoEnvironment}
-                >
-                  Set Up Demo Environment
-                </Button>
-              ) : null}
-            </ButtonGroup>
+          {(() => {
+            const saved = data.settings ?? {};
+            const issueTypePool = [...new Set([
+              ...projectIssueTypes,
+              ...rfiIssueTypes,
+              'rfi',
+              'request for information',
+            ].filter(Boolean))];
+            const issueTypeOptions = issueTypePool.map((name) => ({ label: name, value: name }));
+            const selectedIssueTypeOptions = rfiIssueTypes.map((name) => ({ label: name, value: name }));
 
-            {healthChecks.length > 0 ? (
-              <SectionMessage appearance="information" title="Site Health Check">
-                <Stack space="space.050">
-                  {healthChecks.map((check) => (
-                    <Inline key={check.name} space="space.100">
-                      <Lozenge appearance={check.ok ? 'success' : 'removed'}>
-                        {check.ok ? 'OK' : 'ISSUE'}
-                      </Lozenge>
-                      <Text>{check.name}: {check.detail}</Text>
-                    </Inline>
-                  ))}
-                </Stack>
-              </SectionMessage>
-            ) : null}
+            const groupPool = [...new Set([
+              ...(data.availableGroups ?? []),
+              coordinatorGroup,
+              reviewerGroup,
+            ].filter(Boolean))];
+            const groupOptions = groupPool.map((name) => ({ label: name, value: name }));
 
-            <Heading size="medium">Sample Project Seeder</Heading>
-            <Text>
-              Load original construction sample records into the selected Jira project and Confluence space.
-              Remove Sample clears tracked sample records and their Forge SQL analysis. If Jira or Confluence returns 404, the remote resource may be deleted or hidden and cannot be verified.
-            </Text>
-            <Text>
-              {data.sampleStatus?.loaded
-                ? `Sample loaded: ${data.sampleStatus.resourceCount} recorded Jira/Confluence resources.`
-                + (data.sampleStatus.orphanedRfiRecordCount > 0
-                  ? ` ${data.sampleStatus.orphanedRfiRecordCount} untracked sample analysis record(s) will also be cleared by Remove Sample.`
-                  : '')
-                : 'No sample project is currently loaded.'}
-            </Text>
-            {data.isAdmin !== false ? (
-              <ButtonGroup>
-                <Button
-                  appearance="primary"
-                  isDisabled={busy || data.sampleStatus?.loaded}
-                  onClick={() => runSampleAction('loadSampleProject')}
-                >
-                  {busy ? 'Working...' : 'Load Sample Project'}
-                </Button>
-                <Button
-                  appearance="danger"
-                  isDisabled={busy || !data.sampleStatus?.loaded}
-                  onClick={() => runSampleAction('removeSampleProject')}
-                >
-                  Remove Sample
-                </Button>
-              </ButtonGroup>
-            ) : null}
-          </Stack>
+            const isDirty = (
+              (targetProjectKey || '') !== (saved.targetProjectKey ?? '')
+              || (targetSpaceId || '') !== (saved.targetSpaceId ?? '')
+              || JSON.stringify(rfiIssueTypes) !== JSON.stringify(saved.rfiIssueTypes ?? ['rfi', 'request for information'])
+              || replyMode !== (saved.replyMode ?? 'auto')
+              || String(responseDays) !== String(saved.responseDays ?? 5)
+              || JSON.stringify(holidays) !== JSON.stringify(saved.holidays ?? [])
+              || llmEnabled !== (saved.llmEnabled === true)
+              || syncNativeJiraFields !== (saved.syncNativeJiraFields === true)
+              || coordinatorGroup.trim() !== (saved.coordinatorGroup ?? '')
+              || reviewerGroup.trim() !== (saved.reviewerGroup ?? '')
+            );
+
+            const handleProjectChange = async (option) => {
+              const nextKey = option?.value ?? '';
+              setTargetProjectKey(nextKey);
+              if (nextKey) {
+                try {
+                  const res = await invoke('getProjectIssueTypes', { projectKey: nextKey });
+                  setProjectIssueTypes(Array.isArray(res?.issueTypes) ? res.issueTypes : []);
+                } catch {
+                  setProjectIssueTypes([]);
+                }
+              } else {
+                setProjectIssueTypes([]);
+              }
+            };
+
+            const handleAddHoliday = (value) => {
+              if (!value) {
+                return;
+              }
+              const normalized = String(value).slice(0, 10);
+              if (/^\d{4}-\d{2}-\d{2}$/.test(normalized) && !holidays.includes(normalized)) {
+                setHolidays((prev) => [...prev, normalized].sort());
+              }
+              setHolidayPickerValue('');
+            };
+
+            return (
+              <Stack space="space.200">
+                {data.isAdmin === false ? (
+                  <SectionMessage appearance="warning">
+                    <Text>Read-only view: Jira administrator permission is required to save settings, index specs, or load/remove sample data.</Text>
+                  </SectionMessage>
+                ) : null}
+
+                <Grid templateColumns="minmax(0, 700px) minmax(280px, 1fr)" gap="space.250" alignItems="start">
+                  <Stack space="space.200">
+                    <Box xcss={settingsCardStyle}>
+                      <Stack space="space.150">
+                        <Heading size="medium">Connected Sources</Heading>
+                        <Stack space="space.050">
+                          <Label labelFor="target-jira-project">Target Jira Project</Label>
+                          <Select
+                            id="target-jira-project"
+                            isSearchable
+                            value={projectOptions.find((option) => option.value === targetProjectKey) ?? projectOptions[0]}
+                            options={projectOptions}
+                            onChange={handleProjectChange}
+                          />
+                        </Stack>
+                        <Stack space="space.050">
+                          <Label labelFor="rfi-issue-types">RFI Issue Types</Label>
+                          <Select
+                            id="rfi-issue-types"
+                            isMulti
+                            isSearchable
+                            placeholder="Select Jira issue types treated as RFIs..."
+                            value={selectedIssueTypeOptions}
+                            options={issueTypeOptions}
+                            onChange={(selected) => setRfiIssueTypes(
+                              Array.isArray(selected) ? selected.map((opt) => opt.value).filter(Boolean) : [],
+                            )}
+                          />
+                          <HelperMessage>Populated from the selected Jira project; matching issue types trigger automatic RFI analysis.</HelperMessage>
+                        </Stack>
+                        <Stack space="space.050">
+                          <Label labelFor="target-spec-space">Target Confluence Spec Space</Label>
+                          <Select
+                            id="target-spec-space"
+                            isSearchable
+                            value={spaceOptions.find((option) => option.value === targetSpaceId) ?? spaceOptions[0]}
+                            options={spaceOptions}
+                            onChange={(option) => setTargetSpaceId(option?.value ?? '')}
+                          />
+                        </Stack>
+                      </Stack>
+                    </Box>
+
+                    <Box xcss={settingsCardStyle}>
+                      <Stack space="space.150">
+                        <Heading size="medium">Contract Clock & Replies</Heading>
+                        <Stack space="space.050">
+                          <Label labelFor="official-reply-mode">Official Reply Mode</Label>
+                          <Select
+                            id="official-reply-mode"
+                            value={{ label: replyMode, value: replyMode }}
+                            options={[
+                              { label: 'auto (JSM public comment or Jira comment)', value: 'auto' },
+                              { label: 'jsm_public', value: 'jsm_public' },
+                              { label: 'jira_comment', value: 'jira_comment' },
+                            ]}
+                            onChange={(option) => setReplyMode(option?.value ?? 'auto')}
+                          />
+                          <HelperMessage>{REPLY_MODE_DESCRIPTIONS[replyMode] ?? REPLY_MODE_DESCRIPTIONS.auto}</HelperMessage>
+                        </Stack>
+                        <Stack space="space.050">
+                          <Label labelFor="contract-response-days">Default Response Window</Label>
+                          <Inline space="space.100" alignBlock="center">
+                            <Box xcss={compactNumberBoxStyle}>
+                              <Textfield
+                                id="contract-response-days"
+                                type="number"
+                                value={responseDays}
+                                onChange={(event) => setResponseDays(event.target.value)}
+                              />
+                            </Box>
+                            <Text>business days</Text>
+                          </Inline>
+                        </Stack>
+                        <Stack space="space.050">
+                          <Label labelFor="contract-holidays">Contract Holidays</Label>
+                          <DatePicker
+                            id="contract-holidays"
+                            placeholder="Pick a holiday date to add"
+                            dateFormat="YYYY-MM-DD"
+                            value={holidayPickerValue}
+                            onChange={handleAddHoliday}
+                          />
+                          {holidays.length > 0 ? (
+                            <TagGroup>
+                              {holidays.map((date) => (
+                                <Tag
+                                  key={date}
+                                  text={date}
+                                  isRemovable
+                                  removeButtonLabel={`Remove ${date}`}
+                                  onAfterRemoveAction={() => setHolidays((prev) => prev.filter((item) => item !== date))}
+                                />
+                              ))}
+                            </TagGroup>
+                          ) : (
+                            <HelperMessage>No non-working holidays configured; weekends are excluded automatically.</HelperMessage>
+                          )}
+                        </Stack>
+                      </Stack>
+                    </Box>
+
+                    <Box xcss={settingsCardStyle}>
+                      <Stack space="space.150">
+                        <Heading size="medium">Automation & AI</Heading>
+                        <Stack space="space.025">
+                          <Inline spread="space-between" alignBlock="center">
+                            <Label labelFor="forge-llm-mode">Forge LLM Drafting (Claude)</Label>
+                            <Toggle
+                              id="forge-llm-mode"
+                              isChecked={llmEnabled}
+                              onChange={(event) => setLlmEnabled(Boolean(event?.target?.checked))}
+                            />
+                          </Inline>
+                          <HelperMessage>Daily cap 50 calls. Falls back automatically to deterministic cited drafting when disabled or capped.</HelperMessage>
+                        </Stack>
+                        <Stack space="space.025">
+                          <Inline spread="space-between" alignBlock="center">
+                            <Label labelFor="sync-native-fields">Native Jira Due Date & Priority Sync</Label>
+                            <Toggle
+                              id="sync-native-fields"
+                              isChecked={syncNativeJiraFields}
+                              onChange={(event) => setSyncNativeJiraFields(Boolean(event?.target?.checked))}
+                            />
+                          </Inline>
+                          <HelperMessage>Opt-in. Syncs SLA deadline to Jira Due date and urgency to Priority; off keeps native Jira fields untouched.</HelperMessage>
+                        </Stack>
+                      </Stack>
+                    </Box>
+
+                    <Box xcss={settingsCardStyle}>
+                      <Stack space="space.150">
+                        <Inline spread="space-between" alignBlock="center">
+                          <Heading size="medium">Permissions (Optional)</Heading>
+                          <Button appearance="subtle" onClick={() => setShowPermissions((prev) => !prev)}>
+                            {showPermissions ? 'Hide' : 'Configure'}
+                          </Button>
+                        </Inline>
+                        {!showPermissions ? (
+                          <Text>
+                            {coordinatorGroup || reviewerGroup
+                              ? `Restricted: Coordinator="${coordinatorGroup || 'any'}", Reviewer="${reviewerGroup || 'open'}"`
+                              : 'Open reviewer mode active (using Jira Assign permissions). Click Configure to restrict by Jira group.'}
+                          </Text>
+                        ) : (
+                          <Stack space="space.150">
+                            <Stack space="space.050">
+                              <Label labelFor="coordinator-group">Coordinator Group</Label>
+                              <Select
+                                id="coordinator-group"
+                                isSearchable
+                                isClearable
+                                placeholder="Select a Jira group..."
+                                value={coordinatorGroup ? { label: coordinatorGroup, value: coordinatorGroup } : null}
+                                options={groupOptions}
+                                onChange={(option) => setCoordinatorGroup(option?.value ?? '')}
+                              />
+                              <HelperMessage>Leave blank to allow any user with Jira Assign permission to assign reviewers.</HelperMessage>
+                            </Stack>
+                            <Stack space="space.050">
+                              <Label labelFor="reviewer-group">Reviewer Group</Label>
+                              <Select
+                                id="reviewer-group"
+                                isSearchable
+                                isClearable
+                                placeholder="Select a Jira group..."
+                                value={reviewerGroup ? { label: reviewerGroup, value: reviewerGroup } : null}
+                                options={groupOptions}
+                                onChange={(option) => setReviewerGroup(option?.value ?? '')}
+                              />
+                              <HelperMessage>Leave blank for open reviewer mode (any assigned user can approve and publish).</HelperMessage>
+                            </Stack>
+                          </Stack>
+                        )}
+                      </Stack>
+                    </Box>
+
+                    {data.isAdmin !== false ? (
+                      <Box xcss={isDirty ? saveBarStyle : settingsCardStyle}>
+                        <Inline spread="space-between" alignBlock="center">
+                          <Text>{isDirty ? 'You have unsaved configuration changes.' : 'Configuration is up to date.'}</Text>
+                          <Button appearance="primary" isDisabled={busy} onClick={handleSaveSettings}>
+                            {busy ? 'Saving...' : 'Save Configuration'}
+                          </Button>
+                        </Inline>
+                      </Box>
+                    ) : null}
+                  </Stack>
+
+                  <Stack space="space.200">
+                    <Box xcss={settingsCardStyle}>
+                      <Stack space="space.150">
+                        <Inline spread="space-between" alignBlock="center">
+                          <Heading size="medium">Site Health Check</Heading>
+                          <ButtonGroup>
+                            <Button isDisabled={busy} onClick={handleHealthCheck}>
+                              Run Health Check
+                            </Button>
+                            {data.isAdmin !== false ? (
+                              <Button isDisabled={busy} onClick={handleReindexSpecs}>
+                                Re-index Specs
+                              </Button>
+                            ) : null}
+                          </ButtonGroup>
+                        </Inline>
+                        {healthChecks.length > 0 ? (
+                          <Stack space="space.075">
+                            {healthChecks.map((check) => (
+                              <Inline key={check.name} space="space.100" alignBlock="center">
+                                <Lozenge appearance={check.ok ? 'success' : 'removed'}>
+                                  {check.ok ? 'OK' : 'ISSUE'}
+                                </Lozenge>
+                                <Text>{check.name}: {check.detail}</Text>
+                              </Inline>
+                            ))}
+                          </Stack>
+                        ) : (
+                          <Text>Run Health Check to verify Jira project access, Confluence spec indexing, Teamwork Graph, and reply mode.</Text>
+                        )}
+                      </Stack>
+                    </Box>
+
+                    <Box xcss={settingsCardStyle}>
+                      <Stack space="space.150">
+                        <Heading size="medium">Sample Project Seeder</Heading>
+                        <Text>
+                          Load Sample Project seeds sample Jira RFIs and Confluence specs into the selected project/space. Set Up Demo Environment saves your current settings, loads the sample if needed, re-indexes specs, and runs a health check in one click.
+                        </Text>
+                        <Text>
+                          {data.sampleStatus?.loaded
+                            ? `Sample loaded: ${data.sampleStatus.resourceCount} recorded Jira/Confluence resources.`
+                            + (data.sampleStatus.orphanedRfiRecordCount > 0
+                              ? ` ${data.sampleStatus.orphanedRfiRecordCount} untracked sample analysis record(s) will also be cleared by Remove Sample.`
+                              : '')
+                            : 'No sample project is currently loaded.'}
+                        </Text>
+                        {data.isAdmin !== false ? (
+                          <ButtonGroup>
+                            <Button
+                              appearance="primary"
+                              isDisabled={busy || data.sampleStatus?.loaded}
+                              onClick={() => runSampleAction('loadSampleProject')}
+                            >
+                              {busy ? 'Working...' : 'Load Sample Project'}
+                            </Button>
+                            <Button
+                              isDisabled={busy || !targetProjectKey || !targetSpaceId}
+                              onClick={handleSetupDemoEnvironment}
+                            >
+                              Set Up Demo Environment
+                            </Button>
+                            <Button
+                              appearance="danger"
+                              isDisabled={busy || !data.sampleStatus?.loaded}
+                              onClick={() => runSampleAction('removeSampleProject')}
+                            >
+                              Remove Sample
+                            </Button>
+                          </ButtonGroup>
+                        ) : null}
+                      </Stack>
+                    </Box>
+                  </Stack>
+                </Grid>
+              </Stack>
+            );
+          })()}
         </TabPanel>
       </Tabs>
     </Stack>
