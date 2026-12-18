@@ -20,7 +20,7 @@ flowchart LR
   Q --> E["Pure-JS Engines<br/>(Chunker, Precedence, Verifier, Discrepancy, Clock, PDF/DOCX)"]
   E --> SQL
   Q -->|Workload & Related Work| TWG["Teamwork Graph API<br/>(with JQL fallback)"]
-  R["Rovo Agent & MCP<br/>(rovo:agent, rovo:skill, rovo:mcp)"] -->|10 Permission-Filtered Tools| SQL
+  R["Rovo Agent & MCP<br/>(rovo:agent, rovo:skill, rovo:mcp)"] -->|11 Permission-Filtered Tools| SQL
   J -->|Verify-on-Publish + Assigned Engineer| PUB["Public Reply + Audit Comment"]
 ```
 

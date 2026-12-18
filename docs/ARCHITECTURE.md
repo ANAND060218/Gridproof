@@ -54,5 +54,5 @@ flowchart TB
 ## Manifest Modules
 - **UI Kit:** `jira:globalPage`, `jira:issuePanel`, `confluence:contentBylineItem`
 - **Storage & AI:** `sql` (`engine: mysql`), `llm` (`model: [claude]`, opt-in)
-- **Automation:** `trigger` (`avi:jira:created:issue`, `avi:forge:installed:app`, `avi:forge:upgraded:app`), `consumer` (`rfi-analysis-queue`, `schema-migration-queue`), `scheduledTrigger` (`interval: day`)
-- **Rovo & MCP:** `rovo:agent`, `rovo:skill`, `rovo:mcp`, 10 `action` modules
+- **Automation:** `trigger` (`avi:jira:created:issue`, `avi:confluence:updated:page`, `avi:forge:installed:app`, `avi:forge:upgraded:app`), `consumer` (`rfi-analysis-queue`, `schema-migration-queue`), `scheduledTrigger` (`interval: day`)
+- **Rovo & MCP:** `rovo:agent`, `rovo:skill`, `rovo:mcp`, 11 `action` modules

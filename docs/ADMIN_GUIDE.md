@@ -15,5 +15,5 @@
 8. Click **Save Configuration → Step 4: Re-index Specs → Run Health Check**.
 
 ## 3. Enabling External MCP Tools
-1. Go to **Atlassian Administration → Apps → Sites → your site → Connected apps → gridproof → Tools** and enable the **10** `gridproof` tools (`rovo:mcp`).
+1. Go to **Atlassian Administration → Apps → Sites → your site → Connected apps → gridproof → Tools** and enable the **11** `gridproof` tools (`rovo:mcp`).
 2. Connect Claude Desktop, Cursor, or VS Code Copilot using the MCP URL and OAuth instructions in [skill.md](../skill.md).
