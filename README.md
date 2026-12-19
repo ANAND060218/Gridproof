@@ -8,7 +8,7 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 **Category:** Apps for Specialized Industries (Construction / AEC)  
-**Bonus Prizes Targeted:** Best Agents (Rovo), Best App with Atlassian MCP, Best Teamwork Graph Integration, Best Marketplace Published App
+**Bonus Prizes Targeted:** Best App with Atlassian MCP *(or Best Agents / Best Teamwork Graph Integration)*
 
 **Every measurement, fire rating, standard code, and spec section reference in a construction RFI draft is verified against a pinned Confluence specification version or approved change order, the contract clock keeps business-day time, and a named engineer signs off before any official reply is published.**
 
@@ -57,7 +57,6 @@ flowchart LR
 | **Best Agents** | `rovo:agent`, `rovo:skill`, 11 `action` modules | `manifest.yml`, `src/rovo-rfi.js`, `skills/rfi-desk/SKILL.md` | Open **Ask Rovo → gridproof RFI Desk** and ask for RFI status, evidence, `verify-rfi-draft`, or safe `analyze-rfi` queueing |
 | **Best App with Atlassian MCP** | `rovo:mcp` (11 tools) | `manifest.yml`, `src/rovo-rfi.js`, `skill.md` | Enable tools in Atlassian Admin → Connected apps → gridproof → Tools; connect Claude Desktop/Cursor (see `skill.md`) |
 | **Best Teamwork Graph Integration** | `read:graph:issue:jira`, `read:graph:user:atlassian` | `src/services/reviewerRouter.js`, `src/services/teamworkGraphContext.js` | View **Suggested Reviewer** workload and **Contributor Active Work (Teamwork Graph)** on an RFI or call `get-related-work` |
-| **Best Marketplace Published App** | Production Forge app + Privacy/Docs/Support | `manifest.yml`, `docs/PRIVACY.md`, `docs/QUICKSTART.md`, `LICENSE` | Free Forge app packaged 100% `Runs on Atlassian` with Marketplace review ticket & sharing link |
 
 ---
 
