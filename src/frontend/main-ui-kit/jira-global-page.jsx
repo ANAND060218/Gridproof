@@ -207,7 +207,7 @@ const App = () => {
     setResult('');
     try {
       if (actionName === 'loadSampleProject') {
-        await invoke('savePlumblineSettings', {
+        await invoke('saveGridproofSettings', {
           targetProjectKey: targetProjectKey || null,
           targetSpaceId: targetSpaceId || null,
           rfiProjects: targetProjectKey ? [targetProjectKey] : [],
@@ -253,7 +253,7 @@ const App = () => {
     setError('');
     setResult('');
     try {
-      await invoke('savePlumblineSettings', {
+      await invoke('saveGridproofSettings', {
         targetProjectKey: targetProjectKey || null,
         targetSpaceId: targetSpaceId || null,
         rfiProjects: targetProjectKey ? [targetProjectKey] : [],
@@ -539,8 +539,8 @@ const App = () => {
         </Box>
         <Box xcss={kpiCardStyle}>
           <Stack space="space.025">
-            <Text>Verification Pass Rate</Text>
-            <Heading size="medium">{summary.verificationPassRate ?? '—'}</Heading>
+            <Text>Signed-Off Replies</Text>
+            <Heading size="medium">{summary.signedOffSummary ?? `${summary.replied ?? 0} / ${summary.total ?? 0}`}</Heading>
           </Stack>
         </Box>
       </Inline>

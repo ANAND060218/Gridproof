@@ -19,7 +19,21 @@ const PRESSURE_TO_MPA = Object.freeze({
   ksi: 6.89476,
 });
 
-const VALUE_UNIT_PATTERN = /(?<![A-Za-z0-9.])(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:[.,]\d+)?)\s?(mm|cm|m|inches|inch|"|″|ft|feet|mpa|kpa|psi|ksi)(?![A-Za-z])/gi;
+const TIME_TO_HR = Object.freeze({
+  hr: 1,
+  hrs: 1,
+  hour: 1,
+  hours: 1,
+});
+
+const FORCE_TO_KN = Object.freeze({
+  kn: 1,
+  lb: 0.00444822,
+  lbs: 0.00444822,
+  kg: 0.00980665,
+});
+
+const VALUE_UNIT_PATTERN = /(?<![A-Za-z0-9.])(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:[.,]\d+)?)\s?(mm|cm|m|inches|inch|"|″|ft|feet|mpa|kpa|psi|ksi|hr|hrs|hour|hours|kn|lb|lbs|kg)(?![A-Za-z])/gi;
 
 const ATTRIBUTE_RULES = [
   { key: 'slab_thickness', label: 'Slab Thickness', pattern: /\b(slab|thickness|thick|depth)\b/i },
@@ -27,8 +41,11 @@ const ATTRIBUTE_RULES = [
   { key: 'embedment', label: 'Embedment / Anchor', pattern: /\b(embedment|anchor|bolt|dowel)\b/i },
   { key: 'lap_splice', label: 'Lap / Splice', pattern: /\b(lap|splice|overlap)\b/i },
   { key: 'concrete_cover', label: 'Concrete Cover', pattern: /\b(cover|reinforcement\s+cover)\b/i },
-  { key: 'clearance', label: 'Clearance / Opening', pattern: /\b(clearance|opening|headroom|spacing)\b/i },
+  { key: 'clearance', label: 'Clearance / Opening / Spacing', pattern: /\b(clearance|opening|headroom|spacing|on\s+center|o\.c\.)\b/i },
   { key: 'pipe_duct_size', label: 'Pipe / Duct / Sleeve Size', pattern: /\b(pipe|conduit|duct|sleeve|diameter)\b/i },
+  { key: 'fire_rating', label: 'Fire Resistance Rating', pattern: /\b(fire\s?stop|fire-resistance|rated|rating|ul\s?1479|astm\s?e814)\b/i },
+  { key: 'load_capacity', label: 'Structural Load / Capacity', pattern: /\b(load|capacity|shear|tension|uplift|kn|lbs?)\b/i },
+  { key: 'height_elevation', label: 'Height / Elevation', pattern: /\b(height|elevation|ceiling|soffit|parapet|curb)\b/i },
 ];
 
 function detectAttribute(sentence, fullText = '') {
@@ -84,6 +101,26 @@ function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' }
           normalized: mpa,
           converted: unit === 'mpa' ? null : `${mpa} MPa`,
         });
+      } else if (TIME_TO_HR[unit] !== undefined) {
+        const hr = Math.round(numeric * TIME_TO_HR[unit] * 100) / 100;
+        results.push({
+          dimension: 'time',
+          attributeKey: attribute.key,
+          attributeLabel: attribute.label,
+          original: `${match[1]} ${match[2]}`,
+          normalized: hr,
+          converted: unit === 'hr' ? null : `${hr} hr`,
+        });
+      } else if (FORCE_TO_KN[unit] !== undefined) {
+        const kn = Math.round(numeric * FORCE_TO_KN[unit] * 1000) / 1000;
+        results.push({
+          dimension: 'force',
+          attributeKey: attribute.key,
+          attributeLabel: attribute.label,
+          original: `${match[1]} ${match[2]}`,
+          normalized: kn,
+          converted: unit === 'kn' ? null : `${kn} kN`,
+        });
       }
     }
   }
@@ -96,7 +133,7 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
   }
 
   const groups = new Map();
-  const specificAttrsByDimension = { length: new Set(), pressure: new Set() };
+  const specificAttrsByDimension = { length: new Set(), pressure: new Set(), time: new Set(), force: new Set() };
   const parsedBySource = [];
   for (const source of sources) {
     const measurements = parseMeasurements(source.text, { allowedUnits, decimalSeparator });

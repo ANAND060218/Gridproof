@@ -121,7 +121,7 @@ describe('suggestReviewer', () => {
       .mockResolvedValueOnce(jsonResponse({ issues: [] }))
       .mockResolvedValueOnce(jsonResponse([
         { accountId: 'bot-1', displayName: 'config-fy26-bot', accountType: 'atlassian' },
-        { accountId: 'app-1', displayName: 'Plumbline App', accountType: 'app' },
+        { accountId: 'app-1', displayName: 'Gridproof App', accountType: 'app' },
       ]));
 
     const result = await suggestReviewer({

@@ -151,7 +151,7 @@ resolver.define('removeSampleProject', async (req) => {
   return removeSampleProject();
 });
 
-resolver.define('savePlumblineSettings', async (req) => {
+resolver.define('saveGridproofSettings', async (req) => {
   await requireJiraAdmin(req?.context?.accountId);
   await ensureRfiSchema();
   const current = normalizeConfig(await getAppSettings());
@@ -163,7 +163,6 @@ resolver.define('savePlumblineSettings', async (req) => {
   const next = normalizeConfig({
     ...current,
     ...payload,
-    fieldMap: { ...current.fieldMap, ...(payload.fieldMap ?? {}) },
     specPageIds: targetSpaceChanged ? [] : (payload.specPageIds ?? current.specPageIds),
     specIndexIncomplete: targetSpaceChanged ? false : current.specIndexIncomplete,
   });
@@ -551,8 +550,7 @@ resolver.define('getGlobalPageData', async (req) => {
   }
   const specHotspots = [...hotspotMap.values()].sort((a, b) => b.count - a.count).slice(0, 10);
 
-  const analyzedRows = rows.filter((r) => r.evidenceComplete);
-  const cleanVerifiedRows = analyzedRows.filter((r) => (r.flaggedCount ?? 0) === 0);
+  const repliedCount = rows.filter((r) => r.analysisStatus === 'replied').length;
   const isDueSoon = (r) => Boolean(
     r.clockSummary
     && !r.clockSummary.overdue
@@ -565,14 +563,13 @@ resolver.define('getGlobalPageData', async (req) => {
     total: rows.length,
     awaitingClarification: rows.filter((r) => r.analysisStatus === 'awaiting_clarification').length,
     awaitingReview: rows.filter((r) => r.analysisStatus === 'awaiting_review').length,
-    replied: rows.filter((r) => r.analysisStatus === 'replied').length,
+    replied: repliedCount,
     overdue: rows.filter((r) => r.clockSummary?.overdue).length,
     dueSoon: rows.filter(isDueSoon).length,
     overdueOrDueSoon: rows.filter((r) => r.clockSummary?.overdue || isDueSoon(r)).length,
     staleRulingsFlagged: rows.filter((r) => r.hasStaleRuling).length,
-    verificationPassRate: analyzedRows.length > 0
-      ? `${Math.round((cleanVerifiedRows.length / analyzedRows.length) * 100)}%`
-      : '—',
+    overrideCount: rows.filter((r) => r.overrideUsed).length,
+    signedOffSummary: `${repliedCount} / ${rows.length}`,
     inaccessibleCount: issueChecks.filter((entry) => !entry.issue).length,
     permissionDeniedCount: issueChecks.filter((entry) => entry.issueAccessStatus === 403).length,
     notFoundOrHiddenCount: issueChecks.filter((entry) => entry.issueAccessStatus === 404).length,

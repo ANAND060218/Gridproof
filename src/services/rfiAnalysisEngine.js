@@ -26,7 +26,7 @@ export function isRfiIssue(issue, config = null) {
     || /^\s*\[?RFI(?:-\d+)?\]?[:\s-]/i.test(summary);
 }
 
-const DEFAULT_NON_DRAWING_PREFIXES = ['RFI', 'CO', 'ASI', 'CLSD', 'ENGS', 'UL', 'ASTM', 'NFPA', 'ANSI', 'ISO', 'AISC', 'ACI'];
+const DEFAULT_NON_DRAWING_PREFIXES = ['RFI', 'CO', 'ASI', 'CLSD', 'ENGS', 'SRFI', 'UL', 'ASTM', 'NFPA', 'ACI', 'AISC', 'ANSI', 'ISO', 'CSI', 'IBC', 'ASHRAE', 'IEEE', 'NEC', 'OSHA'];
 
 function getDiscipline(text, disciplineKeywords = null) {
   if (disciplineKeywords && typeof disciplineKeywords === 'object') {
@@ -36,16 +36,16 @@ function getDiscipline(text, disciplineKeywords = null) {
       }
     }
   }
-  if (/\bfire\s?stop(?:ping)?\b|\brated wall\b|\bfire damper\b/i.test(text)) {
+  if (/\bfire\s?stop(?:ping)?\b|\brated wall\b|\bfire damper\b|\bsprinkler\b|\bstandpipe\b|\bfire alarm\b|\begress\b/i.test(text)) {
     return 'fire-life-safety';
   }
-  if (/\bhvac\b|\bduct\b|\bmechanical\b|\bpipe\b/i.test(text)) {
+  if (/\bhvac\b|\bduct\b|\bmechanical\b|\bpipe\b|\bpiping\b|\bchiller\b|\bahu\b|\bvav\b|\bboiler\b|\bplumbing\b/i.test(text)) {
     return 'mechanical';
   }
-  if (/\belectrical\b|\bcable tray\b|\bconduit\b/i.test(text)) {
+  if (/\belectrical\b|\bcable tray\b|\bconduit\b|\bpanel(?:board)?\b|\bswitchgear\b|\btransformer\b|\bbreaker\b|\blighting\b/i.test(text)) {
     return 'electrical';
   }
-  if (/\bconcrete\b|\bslab\b|\bstructural\b|\breinforcement\b|\bbeam\b/i.test(text)) {
+  if (/\bconcrete\b|\bslab\b|\bstructural\b|\breinforcement\b|\brebar\b|\bbeam\b|\bcolumn\b|\bfooting\b|\bfoundation\b|\bsteel\b|\banchor\b/i.test(text)) {
     return 'structural';
   }
   return 'unclassified';
@@ -68,8 +68,8 @@ export function getImpactFlags(text) {
   };
 }
 
-const LOCATION_PATTERN = /\b(?:[Gg]rid|[Zz]one|[Aa]rea|[Rr]oom|[Bb]ay|[Cc]olumn|[Ll]evel)\s+(?:[A-Z]{1,3}[- ]?)?\d+[A-Z]?\b/;
-const NAMED_ZONE_PATTERN = /\b(?:stairwell|lobby|roof|penthouse|shaft|corridor|facade|elevation|basement|podium|mechanical\s+room|server\s+room|courtyard|garage)\b/i;
+const LOCATION_PATTERN = /\b(?:[Gg]rid|[Zz]one|[Aa]rea|[Rr]oom|[Bb]ay|[Cc]olumn|[Ll]evel|[Ff]loor|[Ss]ection|[Bb]uilding|[Ww]ing)\s+(?:[A-Z]{1,3}[- ]?)?\d+[A-Z]?\b|\b(?:\d+(?:st|nd|rd|th)\s+[Ff]loor|[Nn]orth|[Ss]outh|[Ee]ast|[Ww]est)\s+(?:[Ww]ing|[Ee]levation|[Ss]ide)\b/;
+const NAMED_ZONE_PATTERN = /\b(?:stairwell|lobby|roof|penthouse|shaft|corridor|facade|elevation|basement|podium|mechanical\s+room|electrical\s+room|server\s+room|boiler\s+room|substation|loading\s+dock|courtyard|garage|slab\s+edge|riser)\b/i;
 const EXPLICIT_DRAWING_REFERENCE = /\b(?:drawing|dwg|sheet|plan|detail)\b/i;
 const PREFIXED_DRAWING_PATTERN = /\b(?:Drawing|Dwg|Sheet)\s+([A-Z]{1,3}[- ]?\d{2,}[A-Z]?)\b/g;
 const HYPHEN_DRAWING_PATTERN = /\b([A-Z]{1,3}-\d{2,}[A-Z]?)\b/g;

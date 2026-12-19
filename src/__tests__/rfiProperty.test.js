@@ -103,7 +103,7 @@ describe('RFI Jira issue property', () => {
     });
   });
 
-  it('returns null when the issue has no Plumbline property', async () => {
+  it('returns null when the issue has no Gridproof property', async () => {
     requestJira.mockResolvedValue({ ok: false, status: 404 });
 
     await expect(getRfiProperty('ENG-42')).resolves.toBeNull();

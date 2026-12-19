@@ -214,7 +214,7 @@ describe('Jira global page resolver', () => {
       json: async () => ({ permissions: { ADMINISTER: { havePermission: true } } }),
     });
 
-    const saved = await handler.savePlumblineSettings({
+    const saved = await handler.saveGridproofSettings({
       context: { accountId: 'admin-1' },
       payload: { targetProjectKey: 'CLSD', targetSpaceId: 'space-1', responseDays: '7' },
     });
@@ -234,7 +234,7 @@ describe('Jira global page resolver', () => {
       status: 200,
       json: async () => ({ permissions: { ADMINISTER: { havePermission: false } } }),
     });
-    await expect(handler.savePlumblineSettings({
+    await expect(handler.saveGridproofSettings({
       context: { accountId: 'user-2' },
       payload: { targetProjectKey: 'CLSD' },
     })).rejects.toThrow('Jira administrator permission is required');

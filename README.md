@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml/badge.svg)](https://github.com/ANAND060218/Gridproof/actions/workflows/ci.yml)
 ![Runs on Atlassian](https://img.shields.io/badge/Forge-Runs%20on%20Atlassian-0052CC)
-![Tests](https://img.shields.io/badge/Jest-32%20suites%20%7C%20140%20tests-2ea44f)
+![Tests](https://img.shields.io/badge/Jest-32%20suites%20%7C%20142%20tests-2ea44f)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 **Category:** Apps for Specialized Industries (Construction / AEC)  
@@ -39,14 +39,14 @@ flowchart LR
 
 | Capability | Implementation |
 |---|---|
-| **Missing-Info Gate & Contract Clock** | Pauses SLA clock when grid/location or drawing sheet is missing; optional opt-in Jira `duedate` & `Priority` sync (`src/services/rfiAnalysisEngine.js`, `src/services/contractClock.js`) |
+| **Missing-Info Gate & Auto-Clarification** | Pauses SLA clock when grid/location or drawing sheet is missing, posts an automatic clarification request comment, and re-queues analysis when the reporter replies (`avi:jira:commented:issue`); optional opt-in Jira `duedate` & `Priority` sync (`src/services/rfiAnalysisEngine.js`, `src/services/rfiAnalysisConsumer.js`, `src/services/rfiAnalysisQueue.js`, `src/services/contractClock.js`) |
 | **Verify-on-Analyze & Verify-on-Publish** | Whole-token numeric/unit verification (`25 mm` rejected against `225 mm`) runs at draft creation **and again on edited replies before publishing**, requiring an audited override reason if unverified (`src/services/citationVerifier.js`, `src/resolvers/jira-issue-panel.js`) |
 | **Grid-Strict Change Order Precedence** | Ranks *Approved Change Order > Addendum > Specification Section > Drawing Note* using status-based CO approval and strict grid matching (`Level 3 Grid B4` never matches `Level 3 Grid C2`) (`src/services/precedenceEngine.js`, `src/services/rfiEvidence.js`) |
 | **Attribute-Aware Discrepancies** | Compares measurements only within matching engineering attributes (`slab thickness` never mixes with `lap splice`), normalizes units (`25.4 mm == 1 inch`), and renders a native `HorizontalBarChart` (`src/services/discrepancyEngine.js`) |
 | **Vector PDF & DOCX Spec Parsing** | Pure-Node.js `zlib` text/measurement extraction for attached vector `.pdf` and `.docx` specs; encrypted or scanned/raster PDFs are flagged explicitly (`src/services/pdfExtractor.js`, `src/services/docxExtractor.js`) |
 | **Zero-Leak Issue Properties & Read-Time Redaction** | Issue properties mirror metadata only (no Confluence excerpts, staying well below 32 KB); every panel/Rovo/MCP read re-checks `api.asUser().requestConfluence` (`src/services/rfiProperty.js`, `src/services/confluenceAccess.js`) |
 | **Confluence-Native Spec Byline** | Displays citing Jira RFIs and stale-ruling alerts directly on Confluence spec pages (`src/frontend/main-ui-kit/confluence-byline.jsx`) |
-| **Teamwork Graph Provenance & Workload** | Queries cross-project contributor active work and open reviewer workload via Teamwork Graph (`atlassianUserAssignedJiraWorkItems`, with transparent JQL fallback), paired with Jira REST linked issues and remote Confluence links (`reviewerRouter.js`, `teamworkGraphContext.js`) |
+| **Teamwork Graph Provenance & Expertise Routing** | Queries cross-project contributor active work and open reviewer workload via Teamwork Graph (`atlassianUserAssignedJiraWorkItems`, with transparent JQL fallback), checks cited Confluence spec page editors, and renders a multi-hop **Provenance & Decision Chain** alongside Jira REST linked issues and remote Confluence links (`reviewerRouter.js`, `teamworkGraphContext.js`) |
 
 ---
 
@@ -89,7 +89,7 @@ flowchart LR
 ---
 
 ## Evaluation Benchmark & Tests
-- **Unit & Integration Tests:** `npm test` → **32 suites, 140 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
+- **Unit & Integration Tests:** `npm test` → **32 suites, 142 tests passing** (CI runs on Node 24 via `.github/workflows/ci.yml`).
 - **Deterministic Verification Test Suite (27 labelled cases):** **27 / 27 (100.0%)** accuracy; Citation Verifier confusion matrix (12 positive/negative cases): **TP=5, TN=7, FP=0, FN=0 (100.0% precision, 100.0% recall)** (see [docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - **Lint:** `forge lint` passes with 0 errors.
 

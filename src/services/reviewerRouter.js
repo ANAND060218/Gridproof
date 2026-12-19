@@ -195,9 +195,22 @@ async function findAssignableProjectUsers(projectKey, userId, botIgnoreList = []
     : [];
 }
 
-export async function suggestReviewer({ issueKey, projectKey, discipline, userId, botIgnoreList = [] }) {
+export async function suggestReviewer({ issueKey, projectKey, discipline, specPageId = null, userId, botIgnoreList = [] }) {
   if (!userId) {
     return null;
+  }
+
+  let specEditorId = null;
+  if (specPageId) {
+    try {
+      const pageRes = await api.asUser(userId).requestConfluence(route`/wiki/api/v2/pages/${specPageId}`);
+      if (pageRes?.ok) {
+        const page = await pageRes.json();
+        specEditorId = page?.version?.authorId ?? page?.authorId ?? null;
+      }
+    } catch {
+      specEditorId = null;
+    }
   }
 
   const candidateMap = await findHistoricalCandidates({ projectKey, discipline, issueKey, userId, botIgnoreList });
@@ -229,7 +242,8 @@ export async function suggestReviewer({ issueKey, projectKey, discipline, userId
       const source = useGraph ? 'teamwork-graph' : 'jira-history';
       const graphIncomplete = !useGraph;
       const twgDomainHits = useGraph ? (twg.twgDomainHits ?? 0) : 0;
-      const relevanceScore = candidate.matchedRfis * 3 + candidate.totalRfis + twgDomainHits * 2;
+      const isSpecEditor = Boolean(specEditorId && candidate.accountId === specEditorId);
+      const relevanceScore = candidate.matchedRfis * 3 + candidate.totalRfis + twgDomainHits * 2 + (isSpecEditor ? 2 : 0);
       const workloadPenalty = typeof openWorkCount === 'number' ? openWorkCount : 0;
 
       const reasons = [];
@@ -239,6 +253,9 @@ export async function suggestReviewer({ issueKey, projectKey, discipline, userId
         reasons.push(`Answered ${Math.round(candidate.totalRfis)} earlier RFI(s) in ${projectKey ?? 'Jira'}.`);
       } else {
         reasons.push(`Assignable human member in ${projectKey ?? 'this project'}.`);
+      }
+      if (isSpecEditor) {
+        reasons.push('Last edited the cited Confluence specification page.');
       }
       if (twgDomainHits > 0) {
         reasons.push(`Teamwork Graph familiarity: ${twgDomainHits} cross-project ${discipline}/project item(s).`);

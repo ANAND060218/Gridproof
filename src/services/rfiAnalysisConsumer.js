@@ -1,3 +1,4 @@
+import api, { route } from '@forge/api';
 import {
   deleteRfiCitations,
   ensureRfiSchema,
@@ -116,10 +117,36 @@ export async function handleRfiAnalysis(event, context) {
     if (analysis.status === 'awaiting_clarification' && !skipMissingFields) {
       await deleteRfiCitations(issueKey);
       await updateClockForClarification(issueKey, true);
+      let clarificationRequestedAt = existing?.analysis?.clarificationRequestedAt ?? null;
+      if (!clarificationRequestedAt && analysis.clarificationQuestion) {
+        try {
+          const promptText = `gridproof Clarification Requested: ${analysis.clarificationQuestion} Reply to this comment with the missing details to automatically resume the contract clock and re-run verification.`;
+          const commentRes = await api.asUser(userId).requestJira(
+            route`/rest/api/3/issue/${issueKey}/comment`,
+            {
+              method: 'POST',
+              headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                body: {
+                  type: 'doc',
+                  version: 1,
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: promptText }] }],
+                },
+              }),
+            },
+          );
+          if (commentRes?.ok) {
+            clarificationRequestedAt = new Date().toISOString();
+          }
+        } catch {
+          // Non-fatal: panel still displays the clarification prompt.
+        }
+      }
       const mergedAnalysis = {
         ...(existing?.analysis ?? {}),
         ...analysis,
         ...EMPTY_EVIDENCE,
+        ...(clarificationRequestedAt ? { clarificationRequestedAt } : {}),
         jobId,
       };
       await saveRfiAnalysis({ issueKey, status: analysis.status, analysis: mergedAnalysis });
@@ -168,6 +195,7 @@ export async function handleRfiAnalysis(event, context) {
           issueKey,
           projectKey: issue.fields?.project?.key,
           discipline: analysis.discipline,
+          specPageId: evidence.analysis?.specPageId ?? null,
           userId,
           botIgnoreList: config.botIgnoreList,
         });

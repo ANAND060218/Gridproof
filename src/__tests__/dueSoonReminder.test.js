@@ -65,4 +65,21 @@ describe('dueSoonReminder', () => {
       analysis: expect.objectContaining({ dueSoonReminderSentAt: '2026-12-11T10:00:00.000Z' }),
     }));
   });
+
+  it('continues processing remaining RFIs when one record has an invalid clock event', async () => {
+    listRfiRecords.mockResolvedValue([
+      { issue_key: 'CLSD-BAD', status: 'awaiting_review', analysis: {} },
+      { issue_key: 'CLSD-OK', status: 'awaiting_review', analysis: {} },
+    ]);
+    listClockEvents
+      .mockResolvedValueOnce([{ type: 'started', at: 'invalid-date', details: { responseDays: 5 } }])
+      .mockResolvedValueOnce([{ type: 'started', at: '2026-12-07 10:00:00', details: { responseDays: 5 } }]);
+    requestJira.mockResolvedValue({ ok: true, status: 201 });
+
+    const result = await runDueSoonReminders({ now: new Date('2026-12-11T10:00:00Z') });
+
+    expect(result.reminded).toEqual(['CLSD-OK']);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0].issueKey).toBe('CLSD-BAD');
+  });
 });

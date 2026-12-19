@@ -157,7 +157,7 @@ export async function getRelatedWorkForIssue({
   }
 
   const twgActiveWork = [...twgMap.values()].slice(0, 12);
-  const twgSharedProjects = [...new Set(
+  const twgActiveProjects = [...new Set(
     twgActiveWork
       .map((item) => item.key.split('-')[0])
       .filter(Boolean),
@@ -167,12 +167,12 @@ export async function getRelatedWorkForIssue({
     source: graphOk ? 'teamwork-graph' : 'jira-only',
     incomplete: !graphOk,
     note: graphOk
-      ? `Teamwork Graph returned ${twgActiveWork.length} contributor active item(s) across ${twgSharedProjects.length || 1} project(s) (workload & context only, not citation evidence).`
+      ? `Teamwork Graph (atlassianUserAssignedJiraWorkItems) returned ${twgActiveWork.length} contributor active item(s) across ${twgActiveProjects.length || 1} project(s) (context only, not citation evidence).`
       : `Teamwork Graph unavailable (${twgError ?? 'no data'}); showing Jira issue links & people only.`,
     relatedIssues,
     relatedPages,
     contributors,
     twgActiveWork,
-    twgSharedProjects,
+    twgActiveProjects,
   };
 }

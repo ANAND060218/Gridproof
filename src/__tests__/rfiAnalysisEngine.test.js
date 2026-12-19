@@ -95,4 +95,21 @@ describe('RFI analysis engine', () => {
     });
     expect(drawingWithoutSheet.missingInformation).toContain('Affected drawing sheet or detail');
   });
+
+  it('handles unseen natural-language electrical, MEP, and structural RFIs without dead-ends', () => {
+    const elec = analyzeRfiQuestion({
+      summary: '[RFI-31] Panelboard clearance in electrical room',
+      description: 'Confirm 42 in working clearance in front of 400A panelboard on 2nd floor.',
+    });
+    expect(elec.discipline).toBe('electrical');
+    expect(elec.status).toBe('evidence_pending');
+    expect(elec.missingInformation).toEqual([]);
+
+    const mep = analyzeRfiQuestion({
+      summary: '[RFI-32] Chiller piping support at boiler room',
+      description: 'Confirm hanger spacing for 10 in chilled water pipe in the boiler room.',
+    });
+    expect(mep.discipline).toBe('mechanical');
+    expect(mep.status).toBe('evidence_pending');
+  });
 });

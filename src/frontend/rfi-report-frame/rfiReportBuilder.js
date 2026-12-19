@@ -1,8 +1,12 @@
 function sanitizeAscii(text) {
   return String(text ?? '')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u2018\u2019\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u2033]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u00B0/g, ' deg ')
+    .replace(/\s{2,}/g, ' ')
     .replace(/[^\x20-\x7E\n]/g, ' ');
 }
 

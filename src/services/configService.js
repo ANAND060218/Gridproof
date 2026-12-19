@@ -4,19 +4,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   rfiProjects: [],
   rfiIssueTypes: ['rfi', 'request for information'],
   rfiLabel: 'gridproof-rfi',
-  fieldMap: {
-    question: 'description',
-    discipline: 'plumbline',
-    drawingSheet: 'parse',
-    location: 'parse',
-  },
   specSpaces: [],
   specPageIds: [],
   replyMode: 'auto',
   responseDays: 5,
   holidays: [],
   precedenceOrder: ['Approved Change Order', 'Addendum', 'Specification Section', 'Drawing Note'],
-  disciplines: ['structural', 'mechanical', 'electrical', 'fire-life-safety'],
   botIgnoreList: [],
   units: ['mm', 'cm', 'm', 'km', '"', '″', 'inch', 'inches', 'ft', 'feet', 'yd', 'psi', 'ksi', 'kpa', 'mpa', 'gpa', 'kn', 'kg', 'lb', 'lbs', 'hr', 'hrs', 'hour', 'hours', '°c', '°f'],
   decimalSeparator: '.',
@@ -60,10 +53,6 @@ export function normalizeConfig(raw = {}) {
     rfiLabel: typeof source.rfiLabel === 'string' && source.rfiLabel.trim()
       ? source.rfiLabel.trim()
       : DEFAULT_CONFIG.rfiLabel,
-    fieldMap: {
-      ...DEFAULT_CONFIG.fieldMap,
-      ...(source.fieldMap && typeof source.fieldMap === 'object' ? source.fieldMap : {}),
-    },
     specSpaces: toStringArray(source.specSpaces, DEFAULT_CONFIG.specSpaces),
     specPageIds: toStringArray(source.specPageIds, DEFAULT_CONFIG.specPageIds),
     replyMode: ['auto', 'jsm_public', 'jira_comment'].includes(source.replyMode)
@@ -76,9 +65,6 @@ export function normalizeConfig(raw = {}) {
     precedenceOrder: source.precedenceOrder?.length
       ? toStringArray(source.precedenceOrder, DEFAULT_CONFIG.precedenceOrder)
       : [...DEFAULT_CONFIG.precedenceOrder],
-    disciplines: source.disciplines?.length
-      ? toStringArray(source.disciplines, DEFAULT_CONFIG.disciplines)
-      : [...DEFAULT_CONFIG.disciplines],
     botIgnoreList: toStringArray(source.botIgnoreList, DEFAULT_CONFIG.botIgnoreList),
     units: source.units?.length
       ? toStringArray(source.units, DEFAULT_CONFIG.units)

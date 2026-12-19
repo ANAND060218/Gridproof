@@ -756,21 +756,40 @@ const App = () => {
 
             <TabPanel>
               <Stack space="space.150">
+                <SectionMessage appearance="information" title="Provenance & Decision Chain">
+                  <Stack space="space.075">
+                    <Inline space="space.050" alignBlock="center" shouldWrap>
+                      <Lozenge appearance="inprogress">{data.issueKey}</Lozenge>
+                      <Text>→</Text>
+                      <Lozenge appearance={analysis?.governingSource ? 'success' : 'default'}>
+                        {analysis?.governingSource ? `${analysis.governingSource} (Confluence/Jira)` : 'Evidence Pending'}
+                      </Lozenge>
+                      <Text>→</Text>
+                      <Lozenge appearance="default">
+                        {analysis?.assignedReviewer?.displayName
+                          ? `Reviewer: ${analysis.assignedReviewer.displayName}`
+                          : analysis?.suggestedReviewer?.displayName
+                            ? `Suggested: ${analysis.suggestedReviewer.displayName}`
+                            : 'Unassigned'}
+                      </Lozenge>
+                      {analysis?.matchedPrecedents?.length ? (
+                        <>
+                          <Text>→</Text>
+                          <Lozenge appearance="new">
+                            {analysis.matchedPrecedents.length} Prior Ruling(s) (SQL)
+                          </Lozenge>
+                        </>
+                      ) : null}
+                    </Inline>
+                  </Stack>
+                </SectionMessage>
+
                 {data?.relatedWork && (data.relatedWork.relatedIssues?.length || data.relatedWork.relatedPages?.length || data.relatedWork.contributors?.length || data.relatedWork.twgActiveWork?.length) ? (
-                  <SectionMessage appearance="information" title="Contributor Active Work (Teamwork Graph)">
+                  <SectionMessage appearance="information" title="Contributor Active Work (Teamwork Graph) & Links">
                     <Stack space="space.100">
                       <Text>{data.relatedWork.note}</Text>
-                      {data.relatedWork.twgSharedProjects?.length ? (
-                        <Inline space="space.050" alignBlock="center">
-                          <Lozenge appearance="inprogress">{data.issueKey}</Lozenge>
-                          <Text>→</Text>
-                          {data.relatedWork.twgSharedProjects.map((proj) => (
-                            <Lozenge key={`proj-${proj}`} appearance="default">{proj}</Lozenge>
-                          ))}
-                        </Inline>
-                      ) : null}
                       {data.relatedWork.contributors?.length ? (
-                        <Inline space="space.050">
+                        <Inline space="space.050" shouldWrap>
                           {data.relatedWork.contributors.map((person) => (
                             <Lozenge key={`${person.accountId}-${person.role}`} appearance="default">
                               {person.role}: {person.displayName}
