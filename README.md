@@ -8,7 +8,7 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 **Category:** Apps for Specialized Industries (Construction / AEC)  
-**Bonus Prizes Targeted:** Best App with Atlassian MCP *(or Best Agents / Best Teamwork Graph Integration)*
+**Bonus Prizes Targeted:** Best App with Atlassian MCP *(Primary)* & Best Agents (Rovo) *(also integrates Teamwork Graph for cross-project contributor context)*
 
 **Every measurement, fire rating, standard code, and spec section reference in a construction RFI draft is verified against a pinned Confluence specification version or approved change order, the contract clock keeps business-day time, and a named engineer signs off before any official reply is published.**
 
@@ -79,11 +79,11 @@ flowchart LR
 ## Judge Quickstart (5 Steps)
 1. **Install** `gridproof` via the [Forge Sharing Link](https://developer.atlassian.com/console/install/d2247687-40a4-4e48-aed6-b73d2453d374?signature=AYABeIKZ0jhY%2BzKi9GX8rTDSyYQAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBJxF7Gikt1DCl0Pa9dNch9wAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDMfMu6x6CYEDtkKEUgIBEIA7xneBgD61AEhUz3NfwudXgIQmL9TwtfpCroM%2Fa7TgZXn5Jcy0WUUov%2FF7dOULrV68Ftz%2FySYWvc2atsEAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGrH91%2Fu%2FaoU22M8wDwNME9AAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMFatGPvksHCOMbFJyAgEQgDslGGBdlIC3EifmtzyB%2Fb7iutUIvZvmfT8P7k0GZpE%2F2hi%2F6Ta5VHnYOeUVSpfziyAKEH7QqA7yny6dywAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEASrtXzLVDF7FSMnYT0Ix2ecAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAy3NwHHarc47YUFaA8CARCAO6V7KqY9g25hFfHW%2B0JjfbMtT3MG4ukW8ks%2FrY7R%2BULFzEUYYPkwtpePzy0qN%2FUbxRDWP0KSayOMG0%2BcAgAAAAAMAAAQAAAAAAAAAAAAAAAAAEd187e1m%2Fc6g8N6dahzwWr%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJRquL8XRteR4WKtGFIOWCcBPKJcLdha1Fx9KhoOTsOy9wC1QGKw3HLrPuy1vsp1v5tj1btEw3IKlFvCveB7bhFGWE%3D&product=jira&product=confluence) onto a Jira + Confluence (or JSM) site and approve all **10** scopes.
 2. Open **Apps → gridproof RFI Desk → `Target Project & Sample`**.
-3. Explicitly select your **Target Jira Project** (Step 1) and **Target Confluence Spec Space** (Step 2), then click **Load Sample Project** (or **Save Configuration → Step 4: Re-index Specs** for your own project).
+3. Select your **Target Jira Project** and **Target Confluence Spec Space**, then click **Load Sample Project** (or **Save Configuration → Re-index Specs** for your own project).
 4. Open the seeded **RFI-7** issue:
    - Submit `Level 3 Server Room, Grid B4` if clarification is requested (watch the Contract Clock resume).
    - Inspect **Detected Value Discrepancy** + `HorizontalBarChart`, **Evidence Stack**, **Related Work**, and **Suggested Reviewer**.
-   - Assign the issue to yourself, test editing `250 mm` to `25 mm` to see the publish-time verifier block it, then revert and click **Approve & Publish Official Reply**.
+   - Assign the issue to yourself, test editing `250 mm` to `225 mm` and click **Verify Edit Now** to see the live verifier block the superseded value, then revert to `250 mm`, click **Approve & Publish Official Reply**, **Log Ruling to Confluence**, and **Download Audit Report (.pdf)**.
 5. Check **RFI Log**, **Spec Hotspots** (**Create Design Task**), a Confluence spec page (**gridproof Spec Citations** byline), and **Ask Rovo → gridproof RFI Desk**. Click **Remove Sample** when finished.
 
 ---

@@ -43,7 +43,7 @@ export function resolvePrecedence(sources, precedenceOrder = null) {
   const tied = overridden.some((item) => item.priority === winner.priority);
   const reason = tied
     ? `Two or more ${winner.source.type} sources apply; review all tied sources.`
-    : `${winner.source.type} governs over lower-authority sources${overridden.length ? `, including ${overridden.map(({ source }) => source.type).join(', ')}` : ''}.`;
+    : `${winner.source.type} governs over lower-authority sources${overridden.length ? `, including ${[...new Set(overridden.map(({ source }) => source.type))].join(', ')}` : ''}.`;
 
   return {
     winner: winner.source,

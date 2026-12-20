@@ -19,7 +19,7 @@ import { isEligibleHumanUser } from './reviewerRouter';
 import { uploadSampleDrawing, uploadScenarioMediaPair } from './sampleDrawing';
 
 // Keep internal sample label stable so Remove Sample cleans up existing seeded resources.
-const SAMPLE_LABEL = 'plumbline-sample';
+const SAMPLE_LABEL = 'gridproof-sample';
 const SAMPLE_SPEC_TITLE = 'gridproof Sample Spec Book';
 
 const HISTORICAL_RFIS = [

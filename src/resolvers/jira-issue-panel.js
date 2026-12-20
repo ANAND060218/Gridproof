@@ -935,7 +935,19 @@ resolver.define('publishRulingToConfluence', async (req) => {
 
   const registerTitle = 'gridproof RFI Decision Register';
   const approverText = record.analysis.approvedByName ?? record.analysis.approvedBy ?? 'Reviewer';
-  const approvedAtText = record.analysis.approvedAt ?? new Date().toISOString();
+  const rawApprovedAt = record.analysis.approvedAt ?? new Date().toISOString();
+  const parsedApprovedDate = new Date(rawApprovedAt);
+  const approvedAtText = Number.isNaN(parsedApprovedDate.getTime())
+    ? String(rawApprovedAt)
+    : parsedApprovedDate.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'UTC',
+      timeZoneName: 'short',
+    });
   const specText = `${record.analysis.specPageTitle ?? 'N/A'}${record.analysis.specVersion ? ` (v${record.analysis.specVersion})` : ''}`;
   const tableRow = (label, value) => ({
     type: 'tableRow',

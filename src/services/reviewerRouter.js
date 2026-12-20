@@ -122,7 +122,7 @@ async function findHistoricalCandidates({ projectKey, discipline, issueKey, user
   const jqlParts = [
     safeProjectKey ? `project = "${safeProjectKey}"` : null,
     'statusCategory = Done',
-    '(summary ~ "RFI" OR labels in ("rfi", "plumbline-rfi", "plumbline-sample"))',
+    '(summary ~ "RFI" OR labels in ("rfi", "plumbline-rfi", "plumbline-sample", "gridproof-sample"))',
   ].filter(Boolean);
   const jql = `${jqlParts.join(' AND ')} ORDER BY updated DESC`;
 

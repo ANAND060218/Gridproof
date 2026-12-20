@@ -29,6 +29,21 @@ import { invoke } from '@forge/bridge';
 import sampleDrawing from './s204-slab-schematic.svg';
 import gridproofLogo from './gridproof-logo.png';
 
+function formatTimestamp(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'UTC',
+    timeZoneName: 'short',
+  });
+}
+
 const headerBoxStyle = xcss({
   backgroundColor: 'color.background.accent.blue.subtlest',
   borderColor: 'color.border.accent.blue',
@@ -342,7 +357,7 @@ const App = () => {
           </Inline>
 
           {(() => {
-            const govValue = analysis?.discrepancy?.rows?.find((r) => r.governing ?? r.isGoverning)?.value ?? '—';
+            const govValue = analysis?.discrepancy?.rows?.find((r) => r.governing ?? r.isGoverning)?.value ?? null;
             const nextAction = needsClarification
               ? 'Submit Clarification or Proceed'
               : awaitingReview
@@ -354,7 +369,7 @@ const App = () => {
               <Box xcss={itemCardStyle}>
                 <Inline space="space.150" spread="space-between" alignBlock="center">
                   <Text>Governing: {analysis?.governingSource ?? 'Pending'}</Text>
-                  <Text>Value: {govValue}</Text>
+                  {govValue ? <Text>Value: {govValue}</Text> : null}
                   <Text>Clock: {clockSummary ? clockLabel : '—'}</Text>
                   <Text>Next: {nextAction}</Text>
                 </Inline>
@@ -459,7 +474,7 @@ const App = () => {
                         key={`strip-${row.marker}`}
                         appearance={row.isGoverning ? 'success' : 'default'}
                       >
-                        {idx > 0 ? '> ' : ''}{row.reference} ({row.isGoverning ? 'Governing' : 'Superseded'})
+                        {idx > 0 ? '> ' : ''}{row.marker ?? row.reference} ({row.isGoverning ? 'Gov' : 'Sup'})
                       </Lozenge>
                     ))}
                   </Inline>
@@ -540,7 +555,7 @@ const App = () => {
                     <Stack space="space.100">
                       <Text>{analysis.officialReply}</Text>
                       {analysis.approvedAt ? (
-                        <Text>Approved and published at {analysis.approvedAt}</Text>
+                        <Text>Approved and published on {formatTimestamp(analysis.approvedAt)}</Text>
                       ) : null}
                       <Inline space="space.100" alignBlock="center">
                         {analysis.decisionLogPageUrl ? (
@@ -912,7 +927,7 @@ const App = () => {
                               </Inline>
                               <Text>{precedent.answer}</Text>
                               <Text>
-                                Approved by {precedent.approvedBy ?? 'Reviewer'} • {precedent.approvedAt ?? '—'}
+                                Approved by {precedent.approvedBy ?? 'Reviewer'} • {formatTimestamp(precedent.approvedAt)}
                               </Text>
                               <Text>{precedent.reviewNote}</Text>
                               <ButtonGroup>

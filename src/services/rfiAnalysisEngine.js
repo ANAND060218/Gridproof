@@ -3,7 +3,7 @@ import { toPlainText } from './adfText';
 export function isRfiIssue(issue, config = null) {
   const fields = issue?.fields ?? {};
   const labels = fields.labels ?? issue?.labels ?? [];
-  const isSample = labels.some((label) => typeof label === 'string' && label.toLowerCase() === 'plumbline-sample');
+  const isSample = labels.some((label) => typeof label === 'string' && ['plumbline-sample', 'gridproof-sample'].includes(label.toLowerCase()));
   const projectKey = (fields.project?.key ?? issue?.projectKey ?? '').toLowerCase();
   const configuredProjects = config?.rfiProjects?.map((key) => key.toLowerCase()) ?? [];
   if (!isSample && configuredProjects.length > 0 && !configuredProjects.includes(projectKey)) {
@@ -28,27 +28,70 @@ export function isRfiIssue(issue, config = null) {
 
 const DEFAULT_NON_DRAWING_PREFIXES = ['RFI', 'CO', 'ASI', 'CLSD', 'ENGS', 'SRFI', 'UL', 'ASTM', 'NFPA', 'ACI', 'AISC', 'ANSI', 'ISO', 'CSI', 'IBC', 'ASHRAE', 'IEEE', 'NEC', 'OSHA'];
 
-function getDiscipline(text, disciplineKeywords = null) {
+const DISCIPLINE_PATTERNS = {
+  'fire-life-safety': {
+    csi: /\b07\s*84\s*00\b|\b21\s*\d{2}\s*\d{2}\b/g,
+    keywords: /\bfire\s?stop(?:ping)?\b|\brated wall\b|\bfire damper\b|\bsprinkler\b|\bstandpipe\b|\bfire alarm\b|\begress\b/gi,
+  },
+  mechanical: {
+    csi: /\b22\s*\d{2}\s*\d{2}\b|\b23\s*\d{2}\s*\d{2}\b/g,
+    keywords: /\bhvac\b|\bduct\b|\bmechanical\b|\bpipes?\b|\bpiping\b|\bchiller\b|\bahu\b|\bvav\b|\bboiler\b|\bplumbing\b|\brooftop unit\b/gi,
+  },
+  electrical: {
+    csi: /\b26\s*\d{2}\s*\d{2}\b/g,
+    keywords: /\belectrical\b|\bcable tray\b|\bconduit\b|\bpanel(?:board)?\b|\bswitchgear\b|\btransformer\b|\bbreaker\b|\blighting\b/gi,
+  },
+  structural: {
+    csi: /\b03\s*\d{2}\s*\d{2}\b|\b05\s*\d{2}\s*\d{2}\b/g,
+    keywords: /\bconcrete\b|\bslab\b|\bstructural\b|\breinforcement\b|\brebar\b|\bbeam\b|\bcolumn\b|\bfooting\b|\bfoundation\b|\bsteel\b|\banchor\b/gi,
+  },
+};
+
+function countMatches(regex, text) {
+  if (!text) return 0;
+  const matches = text.match(regex);
+  return matches ? matches.length : 0;
+}
+
+function getDiscipline(input, disciplineKeywords = null) {
+  const summary = typeof input === 'string' ? input : String(input?.summary ?? '');
+  const description = typeof input === 'string' ? '' : String(input?.description ?? '');
+  const combined = `${summary} ${description}`.trim();
+
   if (disciplineKeywords && typeof disciplineKeywords === 'object') {
+    let bestCustom = null;
+    let bestCustomScore = 0;
     for (const [disc, words] of Object.entries(disciplineKeywords)) {
-      if (Array.isArray(words) && words.some((w) => text.toLowerCase().includes(String(w).toLowerCase()))) {
-        return disc;
+      if (!Array.isArray(words)) continue;
+      let score = 0;
+      const sumLower = summary.toLowerCase();
+      const descLower = description.toLowerCase();
+      for (const w of words) {
+        const needle = String(w).toLowerCase();
+        if (needle && sumLower.includes(needle)) score += 3;
+        if (needle && descLower.includes(needle)) score += 1;
+      }
+      if (score > bestCustomScore) {
+        bestCustomScore = score;
+        bestCustom = disc;
       }
     }
+    if (bestCustom) return bestCustom;
   }
-  if (/\bfire\s?stop(?:ping)?\b|\brated wall\b|\bfire damper\b|\bsprinkler\b|\bstandpipe\b|\bfire alarm\b|\begress\b/i.test(text)) {
-    return 'fire-life-safety';
+
+  let bestDiscipline = 'unclassified';
+  let bestScore = 0;
+  for (const [disc, { csi, keywords }] of Object.entries(DISCIPLINE_PATTERNS)) {
+    const score =
+      countMatches(csi, combined) * 5 +
+      countMatches(keywords, summary) * 3 +
+      countMatches(keywords, description);
+    if (score > bestScore) {
+      bestScore = score;
+      bestDiscipline = disc;
+    }
   }
-  if (/\bhvac\b|\bduct\b|\bmechanical\b|\bpipe\b|\bpiping\b|\bchiller\b|\bahu\b|\bvav\b|\bboiler\b|\bplumbing\b/i.test(text)) {
-    return 'mechanical';
-  }
-  if (/\belectrical\b|\bcable tray\b|\bconduit\b|\bpanel(?:board)?\b|\bswitchgear\b|\btransformer\b|\bbreaker\b|\blighting\b/i.test(text)) {
-    return 'electrical';
-  }
-  if (/\bconcrete\b|\bslab\b|\bstructural\b|\breinforcement\b|\brebar\b|\bbeam\b|\bcolumn\b|\bfooting\b|\bfoundation\b|\bsteel\b|\banchor\b/i.test(text)) {
-    return 'structural';
-  }
-  return 'unclassified';
+  return bestDiscipline;
 }
 
 function getUrgency(text) {
@@ -125,7 +168,7 @@ export function analyzeRfiQuestion({ summary = '', description = '', config = nu
 
   return {
     status: missingInformation.length > 0 ? 'awaiting_clarification' : 'evidence_pending',
-    discipline: getDiscipline(questionText, config?.disciplineKeywords ?? null),
+    discipline: getDiscipline({ summary, description: toPlainText(description) }, config?.disciplineKeywords ?? null),
     urgency: getUrgency(questionText),
     impactFlags: getImpactFlags(questionText),
     unverifiedDrawings: drawings,
