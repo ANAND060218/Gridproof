@@ -95,7 +95,8 @@ const App = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
+  const busy = pendingAction !== null;
   const [clarification, setClarification] = useState('');
   const [draftEdit, setDraftEdit] = useState('');
   const [overrideReason, setOverrideReason] = useState('');
@@ -130,7 +131,7 @@ const App = () => {
   }, [data?.record?.status]);
 
   const queueAnalysis = async (tagAsRfi = false) => {
-    setBusy(true);
+    setPendingAction(tagAsRfi ? 'tag' : 'analyze');
     setError('');
     setNotice('');
     try {
@@ -144,12 +145,12 @@ const App = () => {
     } catch (actionError) {
       setError(actionError.message);
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const submitClarification = async () => {
-    setBusy(true);
+    setPendingAction('clarify');
     setError('');
     setNotice('');
     try {
@@ -164,12 +165,12 @@ const App = () => {
     } catch (actionError) {
       setError(actionError.message);
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const handleSuggestReviewer = async () => {
-    setBusy(true);
+    setPendingAction('suggest');
     setError('');
     setNotice('');
     try {
@@ -183,12 +184,12 @@ const App = () => {
     } catch (actionError) {
       setError(actionError.message);
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const handleAssignReviewer = async () => {
-    setBusy(true);
+    setPendingAction('assign');
     setError('');
     setNotice('');
     try {
@@ -198,12 +199,12 @@ const App = () => {
     } catch (actionError) {
       setError(actionError.message);
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const handleApproveAndPublish = async () => {
-    setBusy(true);
+    setPendingAction('publish');
     setError('');
     setNotice('');
     try {
@@ -219,12 +220,12 @@ const App = () => {
       setError(actionError.message);
       await refresh().catch((loadError) => setError(loadError.message));
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const handleVerifyEditNow = async () => {
-    setBusy(true);
+    setPendingAction('verify');
     setError('');
     try {
       const res = await invoke('verifyDraftPreview', { officialReply: draftEdit });
@@ -232,12 +233,12 @@ const App = () => {
     } catch (actionError) {
       setError(actionError.message);
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const handlePublishToConfluence = async () => {
-    setBusy(true);
+    setPendingAction('log');
     setError('');
     setNotice('');
     try {
@@ -251,12 +252,12 @@ const App = () => {
     } catch (actionError) {
       setError(actionError.message);
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const handleProceedWithoutClarification = async () => {
-    setBusy(true);
+    setPendingAction('proceed');
     setError('');
     setNotice('');
     try {
@@ -270,7 +271,7 @@ const App = () => {
     } catch (actionError) {
       setError(actionError.message);
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
@@ -450,7 +451,7 @@ const App = () => {
                     isDisabled={busy || !clarification.trim()}
                     onClick={submitClarification}
                   >
-                    {busy ? 'Submitting...' : 'Submit Clarification'}
+                    {pendingAction === 'clarify' ? 'Submitting...' : 'Submit Clarification'}
                   </Button>
                   <Button
                     appearance="subtle"
@@ -482,7 +483,7 @@ const App = () => {
                   isDisabled={busy || !clarification.trim()}
                   onClick={submitClarification}
                 >
-                  {busy ? 'Re-analyzing...' : 'Update Clarification & Re-analyze'}
+                  {pendingAction === 'clarify' ? 'Re-analyzing...' : 'Update Clarification & Re-analyze'}
                 </Button>
               </Stack>
             </SectionMessage>
@@ -552,7 +553,7 @@ const App = () => {
                       <ButtonGroup>
                         {!publishing ? (
                           <Button isDisabled={busy || !draftEdit.trim()} onClick={handleVerifyEditNow}>
-                            Verify Edit Now
+                            {pendingAction === 'verify' ? 'Verifying...' : 'Verify Edit Now'}
                           </Button>
                         ) : null}
                         <Button
@@ -560,7 +561,7 @@ const App = () => {
                           isDisabled={busy || !draftEdit.trim() || data?.canApprove !== true}
                           onClick={handleApproveAndPublish}
                         >
-                          {busy ? 'Publishing...' : publishing ? 'Resume Publish' : 'Approve & Publish Official Reply'}
+                          {pendingAction === 'publish' ? 'Publishing...' : publishing ? 'Resume Publish' : 'Approve & Publish Official Reply'}
                         </Button>
                       </ButtonGroup>
                       {data?.canApprove !== true ? (
@@ -584,7 +585,7 @@ const App = () => {
                           </Link>
                         ) : (
                           <Button isDisabled={busy} onClick={handlePublishToConfluence}>
-                            {busy ? 'Logging...' : 'Log Ruling to Confluence'}
+                            {pendingAction === 'log' ? 'Logging...' : 'Log Ruling to Confluence'}
                           </Button>
                         )}
                       </Inline>
@@ -927,7 +928,7 @@ const App = () => {
                   </SectionMessage>
                 ) : awaitingReview ? (
                   <Button isDisabled={busy} onClick={handleSuggestReviewer}>
-                    {busy ? 'Routing...' : 'Suggest Reviewer'}
+                    {pendingAction === 'suggest' ? 'Routing...' : 'Suggest Reviewer'}
                   </Button>
                 ) : null}
 
@@ -999,7 +1000,7 @@ const App = () => {
             {!record ? (
               <ButtonGroup>
                 <Button appearance="primary" isDisabled={busy} onClick={() => queueAnalysis(true)}>
-                  {busy ? 'Working...' : 'Tag as RFI & Analyze'}
+                  {pendingAction === 'tag' ? 'Working...' : 'Tag as RFI & Analyze'}
                 </Button>
                 <Button isDisabled={busy} onClick={() => queueAnalysis(false)}>
                   Analyze Anyway
@@ -1013,7 +1014,7 @@ const App = () => {
       <ButtonGroup>
         {!isReplied && !publishing && (record || data?.matchesRfiRules !== false) ? (
           <Button appearance={record ? 'default' : 'primary'} isDisabled={busy || !data} onClick={() => queueAnalysis(false)}>
-            {busy ? 'Working...' : data?.matchesRfiRules === false ? 'Analyze Anyway' : 'Analyze RFI'}
+            {pendingAction === 'analyze' ? 'Working...' : data?.matchesRfiRules === false ? 'Analyze Anyway' : 'Analyze RFI'}
           </Button>
         ) : null}
         <Button
