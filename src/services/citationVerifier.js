@@ -16,10 +16,16 @@ const UNIT_ALIASES = Object.freeze({
 export function parseNumberToken(raw, decimalSeparator = '.') {
   const str = String(raw).trim();
   if (decimalSeparator === ',') {
-    const normalized = str.replace(/\./g, '').replace(',', '.');
+    const normalized = /^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(str)
+      ? str.replace(/\./g, '').replace(',', '.')
+      : str.replace(',', '.');
     return Number.parseFloat(normalized);
   }
-  const normalized = str.replace(/,/g, '');
+  const normalized = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(str)
+    ? str.replace(/,/g, '')
+    : /^-?\d+,\d+$/.test(str)
+      ? str.replace(',', '.')
+      : str.replace(/,/g, '');
   return Number.parseFloat(normalized);
 }
 
@@ -31,7 +37,7 @@ function buildMeasurementPattern(units = DEFAULT_UNITS) {
     .sort((a, b) => b.length - a.length)
     .map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('|');
-  return new RegExp(`(?<![A-Za-z0-9.])(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)\\s?(${escaped})(?![A-Za-z])`, 'gi');
+  return new RegExp(`(?<![A-Za-z0-9.])(-?(?:\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?))\\s?(${escaped})(?![A-Za-z])`, 'gi');
 }
 
 // Keep replacement grammar local to adjacent values in one statement.
@@ -60,27 +66,33 @@ export function measurementTokens(text, pattern) {
     const tail = text.slice(match.index + match[0].length, next?.index);
     const suffix = tail.split(/[;!?\n]|\.\s/)[0];
     const role = measurementRole(prefix, suffix, Boolean(next && tail === suffix));
-    const prior = prefix.split(/\b(?:and|with|but)\b|,/i).pop();
-    const following = suffix.split(/\b(?:and|with|but)\b|,/i)[0];
+    const prior = prefix.split(/\b(?:and|with|but|while|whereas)\b|,/i).pop();
+    const following = suffix.split(/\b(?:and|with|but|while|whereas)\b|,/i)[0];
     const attribute = measurementAttribute(prior) ?? measurementAttribute(following);
-    return { match, role, attribute };
+    const locPrior = prefix.split(/\b(?:and|but|while|whereas)\b|;/i).pop();
+    const locFollowing = suffix.split(/\b(?:and|but|while|whereas)\b|;/i)[0];
+    const clauseLocations = locations(`${locPrior} ${match[0]} ${locFollowing}`);
+    return { match, role, attribute, locations: clauseLocations };
   });
 }
 
 function locations(text) {
-  return [...String(text).matchAll(/\b(grid|level|zone|bay|column|room|area)\s+([a-z]{0,3}[- ]?\d+[a-z]?|[a-z])\b/gi)]
+  const explicit = [...String(text ?? '').matchAll(/\b(grid|level|zone|bay|column|room|area)\s+([a-z]{0,3}[- ]?\d+[a-z]?|[a-z])\b/gi)]
     .map(([, kind, id]) => kind.toLowerCase() + ' ' + id.replace(/[- ]/g, '').toUpperCase());
+  const bareGrid = [...String(text ?? '').matchAll(/\b(?:at|on|for)\s+([A-Z]\d{1,2})\b/g)]
+    .map(([, id]) => 'grid ' + id.toUpperCase());
+  return [...new Set([...explicit, ...bareGrid])];
 }
 
 export function extractMeasurementFacts(text, { units = DEFAULT_UNITS, decimalSeparator = '.' } = {}) {
   const pattern = buildMeasurementPattern(units);
   const facts = [];
-  for (const { match, role, attribute } of measurementTokens(String(text ?? ''), pattern)) {
+  for (const { match, role, attribute, locations: factLocations } of measurementTokens(String(text ?? ''), pattern)) {
     const value = parseNumberToken(match[1], decimalSeparator);
     const rawUnit = match[2].toLowerCase();
     const unit = UNIT_ALIASES[rawUnit] ?? rawUnit;
     if (Number.isFinite(value)) {
-      facts.push({ kind: 'measurement', value, unit, raw: match[0].trim(), role, attribute });
+      facts.push({ kind: 'measurement', value, unit, raw: match[0].trim(), role, attribute, locations: factLocations ?? [] });
     }
   }
   return facts;
@@ -103,14 +115,29 @@ export function extractStandardCodeFacts(text) {
   return facts;
 }
 
-function factMatchesSource(fact, sourceFacts) {
+function factMatchesSource(fact, sourceFacts, contextLocations = []) {
   if (fact.kind === 'section') {
     return sourceFacts.some((sf) => sf.kind === 'section' && sf.code === fact.code);
   }
   if (fact.kind === 'standard') {
     return sourceFacts.some((sf) => sf.kind === 'standard' && sf.code === fact.code);
   }
-  return sourceFacts.some((sf) => sf.kind === 'measurement' && sf.unit === fact.unit && sf.value === fact.value && (fact.role === 'previous' || sf.role === 'active'));
+  const activeLocations = fact.locations?.length ? fact.locations : contextLocations;
+  return sourceFacts.some((sf) => {
+    if (sf.kind !== 'measurement' || sf.unit !== fact.unit || sf.value !== fact.value) {
+      return false;
+    }
+    if (!(fact.role === 'previous' || sf.role === 'active')) {
+      return false;
+    }
+    if (activeLocations.length > 0 && Array.isArray(sf.locations) && sf.locations.length > 0) {
+      const sameKind = sf.locations.some((sl) => activeLocations.some((al) => al.split(' ')[0] === sl.split(' ')[0]));
+      if (sameKind && !sf.locations.some((sl) => activeLocations.includes(sl))) {
+        return false;
+      }
+    }
+    return true;
+  });
 }
 
 function findSourceForMarker(marker, citations) {
@@ -153,19 +180,34 @@ export function verifyDraftCitations(draft, citations, { units = DEFAULT_UNITS, 
       ...extractStandardCodeFacts(source.text ?? ''),
     ]);
 
+    const scope = locations(claim);
     const invalidFacts = sentenceFacts
-      .filter((fact) => !factMatchesSource(fact, sourceFacts))
+      .filter((fact) => !factMatchesSource(fact, sourceFacts, scope))
       .map((fact) => fact.raw);
 
     const unknown = markers.filter(marker => !findSourceForMarker(marker, citations));
     const measures = sentenceFacts.filter(f => f.kind === 'measurement');
-    const scope = locations(claim);
+    const claimExcerpt = claim.replace(/[.!?]+$/, '').trim().toLowerCase();
+    const hasMatchingExcerpt = claimExcerpt.length > 0
+      && sources.some((source) => typeof source.text === 'string' && source.text.toLowerCase().includes(claimExcerpt));
+    const isAuthoritySummary = claimExcerpt.startsWith('governing authority:')
+      && sources.some((source) => {
+        const title = String(source.title ?? source.pageTitle ?? '').trim().toLowerCase();
+        return title.length > 0 && claimExcerpt.includes(title);
+      });
+    if (sentenceFacts.length === 0 && !hasMatchingExcerpt && !isAuthoritySummary && unknown.length === 0 && sources.length > 0) {
+      unverifiedSentences.push({
+        sentence,
+        reason: 'Sentence has no verifiable measurement, section, standard code, or matching source excerpt.',
+      });
+      continue;
+    }
     const wrongScope = sources.some(source => {
       const limits = locations(source.text);
       return scope.some(place => limits.some(l => l.split(' ')[0] === place.split(' ')[0]) && !limits.includes(place));
     });
     const incorrectAttribute = measures.some(f => f.attribute && !sourceFacts.some(sf =>
-      factMatchesSource(f, [sf]) && (!sf.attribute || sf.attribute === f.attribute)));
+      factMatchesSource(f, [sf], scope) && (!sf.attribute || sf.attribute === f.attribute)));
     const ambiguous = measures.some(f => f.role === 'active' && sourceFacts.some(sf =>
       sf.role === 'previous' && sf.value === f.value && sf.unit === f.unit));
     const unclear = measures.length && /\b(?:either|or|possibly|maybe|outside|except|unless)\b/i.test(claim)

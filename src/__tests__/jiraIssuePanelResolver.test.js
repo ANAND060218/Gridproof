@@ -20,6 +20,7 @@ jest.mock('@forge/resolver', () => jest.fn().mockImplementation(() => {
 jest.mock('../services/rfiStore', () => ({
   ensureRfiSchema: jest.fn(),
   claimRfiApproval: jest.fn(),
+  claimRfiResume: jest.fn(),
   getAppSettings: jest.fn(),
   getRfiRecord: jest.fn(),
   listClockEvents: jest.fn(),
@@ -529,5 +530,57 @@ describe('Jira issue panel resolver identity', () => {
       context: { accountId: 'new', extension: { issue: { key: 'CLSD-17' } } },
       payload: { officialReply: 'Use 250 mm.' },
     })).rejects.toThrow('original reviewer');
+  });
+
+  it('blocks publication when the pinned Confluence specification version has been superseded', async () => {
+    const api = require('@forge/api').default;
+    api.asUser.mockReturnValue({
+      requestConfluence: jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ id: 'page-1', title: 'Concrete Spec', version: { number: 3 } }),
+      }),
+    });
+    readJiraIssue.mockResolvedValue({ fields: { assignee: { accountId: 'r1' } } });
+    getRfiRecord.mockResolvedValue({
+      status: 'awaiting_review',
+      analysis: {
+        specPageId: 'page-1',
+        specPageTitle: 'Concrete Spec',
+        specVersion: 2,
+        draft: 'Use 225 mm slab [SPEC-03-30-00].',
+        verifiedCitations: [{
+          marker: 'SPEC-03-30-00',
+          pageId: 'page-1',
+          pageTitle: 'Concrete Spec',
+          versionNumber: 2,
+          text: 'Use 225 mm slab.',
+        }],
+      },
+    });
+    await expect(handler.approveAndPublishRfi({
+      context: { accountId: 'r1', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Use 225 mm slab [SPEC-03-30-00].' },
+    })).rejects.toThrow('updated from v2 to v3');
+    expect(claimRfiApproval).not.toHaveBeenCalled();
+  });
+
+  it('blocks concurrent resume retries from duplicating Jira comments', async () => {
+    const { claimRfiResume } = require('../services/rfiStore');
+    claimRfiResume.mockResolvedValue(false);
+    readJiraIssue.mockResolvedValue({ fields: { assignee: { accountId: 'r1' } } });
+    getRfiRecord.mockResolvedValue({
+      status: 'publishing',
+      updated_at: '2026-12-20 10:00:00',
+      analysis: {
+        pendingOfficialReply: 'Use 250 mm.',
+        publishReviewer: 'r1',
+        replyMode: 'jira_public_comment',
+        publishInFlight: false,
+      },
+    });
+    await expect(handler.approveAndPublishRfi({
+      context: { accountId: 'r1', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Use 250 mm.' },
+    })).rejects.toThrow('Another publish action has already started');
   });
 });

@@ -35,6 +35,14 @@ export async function claimRfiApproval({ issueKey, analysis }) {
   return affected === 1;
 }
 
+export async function claimRfiResume({ issueKey, expectedUpdatedAt, analysis }) {
+  const result = await sql.prepare(
+    'UPDATE rfi_records SET analysis_json = ?, updated_at = ? WHERE issue_key = ? AND status = ? AND updated_at = ?',
+  ).bindParams(JSON.stringify(analysis), timestamp(), issueKey, 'publishing', expectedUpdatedAt).execute();
+  const affected = result?.rows?.affectedRows ?? result?.affectedRows ?? 0;
+  return affected === 1;
+}
+
 export async function saveVerifiedCitation({ issueKey, citation, verified }) {
   await sql.prepare(
     'INSERT INTO citations (id, issue_key, page_id, page_title, page_version, section_number, source_text, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',

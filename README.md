@@ -85,14 +85,15 @@ This example assumes the sample specification and no other applicable changes. A
 ---
 
 ## Evaluation Benchmark & Tests
-- Run `npm ci`, `npm test` and `npm run build:frame` with Node 24. The [test report](docs/BENCHMARK.md) documents the original 27 fixtures and the [evaluation guide](docs/EVALUATION.md) covers additional decisions and limitations.
+- **Unit & Integration Tests:** `npm test` → **33 suites, 173 tests passing** on Node 24 (plus `npm run build:frame` for the PDF report frame). The [test report](docs/BENCHMARK.md) documents the original 27 fixtures and the [evaluation guide](docs/EVALUATION.md) covers additional decisions and limitations.
 - **Lint:** `forge lint` passes with 0 errors.
 
 ---
 
 ## Known Limitations & Scope
 - **No external egress / `Runs on Atlassian`:** Uses `rovo:agent`, `rovo:skill`, and `rovo:mcp` without an external A2A `rovo:agentConnector` server.
-- **Verifier Scope:** `citationVerifier.js` checks supported measurements, section codes, standards, explicit locations and common replacement phrases. Complex conditions, geometry, omitted context and free-form prose still require engineering review.
+- **Verifier Scope:** `citationVerifier.js` checks supported measurements (with sign, decimal-separator, and clause-level grid/location binding), section codes, standards, explicit locations, per-sentence grounding, and common replacement phrases. Complex conditions, geometry, omitted context and free-form prose still require engineering review.
+- **Publish Gates:** `approveAndPublishRfi` verifies that pinned Confluence specification versions have not been superseded since analysis and uses atomic SQL compare-and-set locks (`claimRfiApproval` and `claimRfiResume`) to prevent duplicate Jira comments on concurrent retries.
 - **Drawings & Scanned PDFs:** Vector `.pdf` and `.docx` attachments are parsed (`pdfExtractor.js`, `docxExtractor.js`), and the sample includes bundled site photo + measured drawing pairs (`src/assets/scenarios/scenarioMediaData.js`); scanned/raster PDFs, encrypted PDFs, and binary CAD/DWG files are flagged rather than guessed.
 - **Optional Forge LLM:** `llmEnabled` defaults to `false` (deterministic cited drafting + Rovo AI) so sites without Forge LLM billing work at zero cost; admins can opt in under **Target Project & Sample → Automation & AI**.
 - **Exact-Unit Citation Gate:** By design, `citationVerifier.js` requires exact matching units/numbers from the cited source (unlike `discrepancyEngine.js`, which normalizes `1 inch == 25.4 mm` when comparing cross-document values).

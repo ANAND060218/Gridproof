@@ -4,6 +4,7 @@ import api, { route } from '@forge/api';
 import {
   ensureRfiSchema,
   claimRfiApproval,
+  claimRfiResume,
   getAppSettings,
   getRfiRecord,
   listCitations,
@@ -25,6 +26,51 @@ import { getRelatedWorkForIssue } from '../services/teamworkGraphContext';
 import { normalizeConfig } from '../services/configService';
 
 const SAMPLE_DRAWING_FILENAME = 'gridproof-s204-slab-section.svg';
+const PUBLISH_RESUME_LOCK_MS = 30000;
+
+async function assertPinnedSpecsCurrent(analysis, citations, accountId) {
+  if (Array.isArray(analysis?.specUpdateAlerts) && analysis.specUpdateAlerts.length > 0) {
+    throw new Error('Cited Confluence specification has been updated since analysis. Re-analyze the RFI before publishing.');
+  }
+
+  const pinnedPages = new Map();
+  const recordPage = (pageId, versionNumber, title) => {
+    const id = pageId ? String(pageId) : null;
+    const ver = Number(versionNumber);
+    if (!id || !Number.isInteger(ver) || ver < 1) {
+      return;
+    }
+    const existing = pinnedPages.get(id);
+    if (!existing || ver > existing.version) {
+      pinnedPages.set(id, { version: ver, title: title ?? existing?.title ?? id });
+    }
+  };
+
+  if (analysis?.specPageId && analysis?.specVersion) {
+    recordPage(analysis.specPageId, analysis.specVersion, analysis.specPageTitle);
+  }
+  for (const c of [...(analysis?.verifiedCitations ?? []), ...(Array.isArray(citations) ? citations : [])]) {
+    if (c && c.sourceType !== 'jira' && !c.restricted) {
+      recordPage(c.pageId, c.versionNumber, c.pageTitle ?? c.title);
+    }
+  }
+
+  for (const [pageId, pinned] of pinnedPages.entries()) {
+    const res = await api.asUser(accountId).requestConfluence(
+      route`/wiki/api/v2/pages/${pageId}`,
+    );
+    if (!res?.ok) {
+      continue;
+    }
+    const page = await res.json();
+    const liveVersion = Number(page?.version?.number);
+    if (Number.isInteger(liveVersion) && liveVersion > pinned.version) {
+      throw new Error(
+        `Pinned Confluence specification "${page?.title ?? pinned.title}" was updated from v${pinned.version} to v${liveVersion}. Re-analyze the RFI before publishing.`,
+      );
+    }
+  }
+}
 
 const resolver = new Resolver();
 
@@ -542,9 +588,29 @@ resolver.define('approveAndPublishRfi', async (req) => {
     if (publishAnalysis.publishReviewer !== accountId || publishAnalysis.replyMode !== replyMode) {
       throw new Error('Resume with the original reviewer and publication mode. Missing audit details require administrator review.');
     }
+    const startedMs = Date.parse(publishAnalysis.publishStartedAt ?? '');
+    if (publishAnalysis.publishInFlight === true && Number.isFinite(startedMs) && (Date.now() - startedMs) < PUBLISH_RESUME_LOCK_MS) {
+      throw new Error('Another publish action has already started for this RFI. Refresh the panel before trying again.');
+    }
+    publishAnalysis = {
+      ...publishAnalysis,
+      publishInFlight: true,
+      publishStartedAt: new Date().toISOString(),
+    };
+    if (typeof claimRfiResume === 'function' && record.updated_at) {
+      const claimed = await claimRfiResume({
+        issueKey,
+        expectedUpdatedAt: record.updated_at,
+        analysis: publishAnalysis,
+      });
+      if (!claimed) {
+        throw new Error('Another publish action has already started for this RFI. Refresh the panel before trying again.');
+      }
+    }
   } else {
     const stored = typeof listCitations === 'function' ? await listCitations(issueKey) : [];
     const visible = await redactInaccessibleConfluenceData({ analysis: record.analysis, citations: stored });
+    await assertPinnedSpecsCurrent(visible.analysis, visible.citations, accountId);
     const check = verifyReply(trimmedReply, visible.analysis, visible.citations, config);
     const reason = typeof req.payload.overrideReason === 'string' ? req.payload.overrideReason.trim() : '';
     if (!check.verified && reason.length < 10) {
@@ -563,6 +629,7 @@ resolver.define('approveAndPublishRfi', async (req) => {
       publicationMarkers: check.verified ? check.markers : [],
       overrideUsed: !check.verified,
       overrideReason: check.verified ? null : reason,
+      publishInFlight: true,
       publishStartedAt: new Date().toISOString(),
     };
     if (!await claimRfiApproval({ issueKey, analysis: publishAnalysis })) {
@@ -613,7 +680,12 @@ resolver.define('approveAndPublishRfi', async (req) => {
       if (commentResponse.status >= 400 && commentResponse.status < 500 && commentResponse.status !== 408) {
         await saveRfiAnalysis({
           issueKey, status: 'awaiting_review',
-          analysis: { ...record.analysis, pendingOfficialReply: null, publishStartedAt: null },
+          analysis: { ...record.analysis, pendingOfficialReply: null, publishInFlight: false, publishStartedAt: null },
+        });
+      } else {
+        await saveRfiAnalysis({
+          issueKey, status: 'publishing',
+          analysis: { ...publishAnalysis, publishInFlight: false },
         });
       }
       await syncRfiProperty(issueKey, accountId);
@@ -654,6 +726,11 @@ resolver.define('approveAndPublishRfi', async (req) => {
     );
     if (!auditResponse.ok) {
       const details = await auditResponse.text();
+      await saveRfiAnalysis({
+        issueKey,
+        status: 'publishing',
+        analysis: { ...publishAnalysis, publishInFlight: false },
+      });
       throw new Error(`Publishing the internal audit comment on ${issueKey} failed with HTTP ${auditResponse.status}${details ? `: ${details}` : '.'} The official reply is already posted; retry to resume publishing.`);
     }
     const auditComment = await auditResponse.json();

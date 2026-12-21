@@ -174,4 +174,43 @@ describe('verifyDraftCitations', () => {
     expect(verifyDraftCitations('Install a 3 hr assembly per UL 1479 [SPEC-07-84-00].', fireCitations).verified).toBe(false);
     expect(verifyDraftCitations('Install a 2 hr assembly per UL 9999 [SPEC-07-84-00].', fireCitations).verified).toBe(false);
   });
+
+  it('rejects a measurement applied to the wrong grid within the same cited section', () => {
+    const gridCitations = [{
+      id: 'SPEC-03-30-00',
+      pageId: 'p-slab',
+      pageTitle: 'Concrete Slab Spec',
+      versionNumber: 1,
+      text: 'Provide 225 mm slab at B4 and 250 mm slab at C2.',
+    }];
+    expect(verifyDraftCitations('Provide 250 mm slab at Grid B4 [SPEC-03-30-00].', gridCitations).verified).toBe(false);
+    expect(verifyDraftCitations('Provide 225 mm slab at Grid B4 [SPEC-03-30-00].', gridCitations).verified).toBe(true);
+  });
+
+  it('does not verify -25 mm against 25 mm or 12,5 mm against 125 mm', () => {
+    const slabCitations = [{
+      id: 'S',
+      pageId: 'p-1',
+      pageTitle: 'Spec',
+      versionNumber: 1,
+      text: 'Provide 25 mm cover and 125 mm embedment.',
+    }];
+    expect(verifyDraftCitations('Provide -25 mm cover [S].', slabCitations).verified).toBe(false);
+    expect(verifyDraftCitations('Provide 12,5 mm embedment [S].', slabCitations).verified).toBe(false);
+    expect(verifyDraftCitations('Provide 25 mm cover and 125 mm embedment [S].', slabCitations).verified).toBe(true);
+  });
+
+  it('rejects unsupported prose sentences even when paired with a verified measurement sentence', () => {
+    const citations = [{
+      id: 'S',
+      pageId: 'p-1',
+      pageTitle: 'Concrete Spec',
+      versionNumber: 1,
+      text: 'Provide 225 mm slab thickness.',
+    }];
+    const res = verifyDraftCitations('Pour without engineer approval [S]. Provide 225 mm slab thickness [S].', citations);
+    expect(res.verified).toBe(false);
+    expect(res.unverifiedSentences).toHaveLength(1);
+    expect(res.unverifiedSentences[0].sentence).toContain('Pour without engineer approval');
+  });
 });
