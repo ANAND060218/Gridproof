@@ -72,6 +72,22 @@ flowchart LR
 
 This example assumes the sample specification and no other applicable changes. A cancelled order has no authority in either location.
 
+## Screenshots
+
+| Construction RFI Control Tower | Spec Hotspots & Contract Clock Analytics |
+|---|---|
+| ![Construction RFI Control Tower](docs/screenshots/control-tower.png) | ![Spec Hotspots Charts](docs/screenshots/spec-hotspots-charts.png) |
+
+| Issue Panel: Sign-Off, Live Guard & PDF | Teamwork Graph Provenance & Routing |
+|---|---|
+| ![Issue Panel Sign-Off](docs/screenshots/issue-panel-signoff.png) | ![Teamwork Graph Routing](docs/screenshots/issue-panel-twg.png) |
+
+| Rovo Agent & Target Project Settings | Confluence RFI Decision Register |
+|---|---|
+| ![Rovo and Settings](docs/screenshots/rovo-and-settings.png) | ![Confluence Decision Register](docs/screenshots/confluence-decision-register.png) |
+
+---
+
 ## Judge Quickstart (5 Steps)
 1. **Install** `gridproof` via the [Forge Sharing Link](https://developer.atlassian.com/console/install/d2247687-40a4-4e48-aed6-b73d2453d374?signature=AYABeIKZ0jhY%2BzKi9GX8rTDSyYQAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBJxF7Gikt1DCl0Pa9dNch9wAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDMfMu6x6CYEDtkKEUgIBEIA7xneBgD61AEhUz3NfwudXgIQmL9TwtfpCroM%2Fa7TgZXn5Jcy0WUUov%2FF7dOULrV68Ftz%2FySYWvc2atsEAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGrH91%2Fu%2FaoU22M8wDwNME9AAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMFatGPvksHCOMbFJyAgEQgDslGGBdlIC3EifmtzyB%2Fb7iutUIvZvmfT8P7k0GZpE%2F2hi%2F6Ta5VHnYOeUVSpfziyAKEH7QqA7yny6dywAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEASrtXzLVDF7FSMnYT0Ix2ecAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAy3NwHHarc47YUFaA8CARCAO6V7KqY9g25hFfHW%2B0JjfbMtT3MG4ukW8ks%2FrY7R%2BULFzEUYYPkwtpePzy0qN%2FUbxRDWP0KSayOMG0%2BcAgAAAAAMAAAQAAAAAAAAAAAAAAAAAEd187e1m%2Fc6g8N6dahzwWr%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJRquL8XRteR4WKtGFIOWCcBPKJcLdha1Fx9KhoOTsOy9wC1QGKw3HLrPuy1vsp1v5tj1btEw3IKlFvCveB7bhFGWE%3D&product=jira&product=confluence) onto a Jira + Confluence (or JSM) site and approve all **10** scopes.
 2. Open **Apps → gridproof RFI Desk → `Target Project & Sample`**.
@@ -98,7 +114,6 @@ This example assumes the sample specification and no other applicable changes. A
 - **Optional Forge LLM:** `llmEnabled` defaults to `false` (deterministic cited drafting + Rovo AI) so sites without Forge LLM billing work at zero cost; admins can opt in under **Target Project & Sample → Automation & AI**.
 - **Exact-Unit Citation Gate:** By design, `citationVerifier.js` requires exact matching units/numbers from the cited source (unlike `discrepancyEngine.js`, which normalizes `1 inch == 25.4 mm` when comparing cross-document values).
 - **Scheduled Reminders (`asApp()`):** `dueSoonReminder.js` intentionally runs with `api.asApp()` because scheduled triggers have no user session, and scans the latest 100 stored RFIs.
-- **Backward-Compatible Internal Keys:** Internal `plumbline*` storage, property, resolver, and label identifiers (`plumbline-analysis`, `plumbline_config`, `plumbline.approval`, `plumbline-rfi`, `plumbline-sample`, `savePlumblineSettings`) are intentionally retained so existing site records are never orphaned.
 - **Confluence Write & Seeder Scopes:** `write:page:confluence` (`allowImpersonation: true`) powers **Log Ruling to Confluence** (`gridproof RFI Decision Register`) and **Load Sample Project**; `delete:page:confluence` is used **only** by **Remove Sample**.
 
 ---

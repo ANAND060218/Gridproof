@@ -52,7 +52,7 @@ export async function enqueueCreatedIssue(event, context) {
 
   const issue = event?.issue;
   const labels = issue?.fields?.labels ?? issue?.labels ?? [];
-  if (labels.some((label) => typeof label === 'string' && ['plumbline-sample', 'gridproof-sample'].includes(label.toLowerCase()))) {
+  if (labels.some((label) => typeof label === 'string' && label.toLowerCase() === 'gridproof-sample')) {
     return { queued: false, reason: 'sample-data' };
   }
 

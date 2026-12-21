@@ -48,7 +48,7 @@ describe('RFI Jira issue property', () => {
     requestJira.mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ key: 'plumbline-analysis', value: snapshot }),
+      json: async () => ({ key: 'gridproof-analysis', value: snapshot }),
     });
 
     await expect(getRfiProperty('ENG-42')).resolves.toEqual(snapshot);
@@ -67,7 +67,7 @@ describe('RFI Jira issue property', () => {
     requestJira.mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ key: 'plumbline-analysis', value: { value: snapshot } }),
+      json: async () => ({ key: 'gridproof-analysis', value: { value: snapshot } }),
     });
 
     await expect(getRfiProperty('ENG-42')).resolves.toEqual(snapshot);
@@ -90,7 +90,7 @@ describe('RFI Jira issue property', () => {
     requestJira.mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ key: 'plumbline-analysis', value: snapshot }),
+      json: async () => ({ key: 'gridproof-analysis', value: snapshot }),
     });
 
     await expect(getRfiProperty('ENG-42')).resolves.toMatchObject({
@@ -122,7 +122,7 @@ describe('RFI Jira issue property', () => {
       clockEvents: [{ type: 'started' }],
     });
     expect(requestJira).toHaveBeenCalledWith(
-      '/rest/api/3/issue/ENG-42/properties/plumbline-analysis',
+      '/rest/api/3/issue/ENG-42/properties/gridproof-analysis',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify(result),

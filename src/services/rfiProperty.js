@@ -2,7 +2,7 @@ import api, { route } from '@forge/api';
 import { getRfiRecord, listCitations, listClockEvents } from './rfiStore';
 
 // Keep internal Jira issue property key stable so existing RFI records are not orphaned.
-const PROPERTY_KEY = 'plumbline-analysis';
+const PROPERTY_KEY = 'gridproof-analysis';
 const MAX_PROPERTY_BYTES = 32768;
 
 async function readError(response, operation) {

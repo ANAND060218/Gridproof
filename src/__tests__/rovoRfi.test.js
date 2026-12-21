@@ -173,7 +173,7 @@ describe('draftRfiAnswer', () => {
           summary: '[RFI-7] Slab thickness',
           issuetype: { name: 'Task' },
           project: { key: 'CLSD' },
-          labels: ['plumbline-sample'],
+          labels: ['gridproof-sample'],
         },
       }),
     });
@@ -197,7 +197,7 @@ describe('draftRfiAnswer', () => {
           status: { name: 'In Progress' },
           issuetype: { name: 'Task' },
           project: { key: 'CLSD' },
-          labels: ['plumbline-sample'],
+          labels: ['gridproof-sample'],
         },
       }),
     });

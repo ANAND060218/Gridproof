@@ -9,7 +9,7 @@ Use any Atlassian Cloud site with **Jira** (or Jira Service Management), **Confl
    - `read:graph:issue:jira` — Read contributor active work & workload via Teamwork Graph (`atlassianUserAssignedJiraWorkItems`, `asUser`); linked Jira issues and remote Confluence pages come from Jira REST.
    - `read:graph:user:atlassian` — Resolve reviewer account identities for Teamwork Graph queries.
    - `read:jira-user` (`allowImpersonation: true`) — Resolve project team members and exclude bot/app accounts.
-   - `read:jira-work` (`allowImpersonation: true`) — Read Jira RFI issues, comments, attachments, projects, and compact `plumbline-analysis` metadata (internal `plumbline*` keys/labels are preserved for backward compatibility with existing site records).
+   - `read:jira-work` (`allowImpersonation: true`) — Read Jira RFI issues, comments, attachments, projects, and compact `gridproof-analysis` metadata.
    - `write:jira-work` (`allowImpersonation: true`) — Assign reviewers, post official/audit comments, transition sample issues, and write opt-in `duedate`/`Priority`.
    - `read:page:confluence` (`allowImpersonation: true`) — Read specification pages and enforce per-user page access checks on read.
    - `read:confluence-content.summary` — Required by `avi:confluence:updated:page` trigger to detect when tracked specification pages are updated.

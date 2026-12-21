@@ -116,7 +116,7 @@ async function findPublishComment(issueKey, publishId, kind, accountId) {
     }
     const match = result.comments.find((comment) =>
       comment.properties?.some((property) =>
-        property.key === 'plumbline.approval'
+        property.key === 'gridproof.approval'
         && property.value?.publishId === publishId
         && property.value?.kind === kind,
       ),
@@ -306,7 +306,7 @@ resolver.define('enqueueRfiAnalysis', async (req) => {
   if (tagAsRfi) {
     const issue = await readJiraIssue(issueKey, ['summary', 'issuetype', 'project', 'labels'], userId);
     if (!isRfiIssue(issue, config)) {
-      const labelToAdd = config.rfiLabel || 'plumbline-rfi';
+      const labelToAdd = config.rfiLabel || 'gridproof-rfi';
       const labelResponse = await api.asUser(userId).requestJira(
         route`/rest/api/3/issue/${issueKey}`,
         {
@@ -667,7 +667,7 @@ resolver.define('approveAndPublishRfi', async (req) => {
           body: toAdfComment(trimmedReply),
           properties: [
             { key: 'sd.public.comment', value: { internal: false } },
-            { key: 'plumbline.approval', value: { publishId, kind: 'official' } },
+            { key: 'gridproof.approval', value: { publishId, kind: 'official' } },
           ],
         }),
       },
@@ -719,7 +719,7 @@ resolver.define('approveAndPublishRfi', async (req) => {
           body: toAdfComment(auditLines.join('\n')),
           properties: [
             { key: 'sd.public.comment', value: { internal: true } },
-            { key: 'plumbline.approval', value: { publishId, kind: 'audit' } },
+            { key: 'gridproof.approval', value: { publishId, kind: 'audit' } },
           ],
         }),
       },

@@ -28,12 +28,10 @@ flowchart TB
 
   subgraph StorageAndGraph["Storage, Access Control & Context"]
     SQL["Forge SQL (main)<br/>rfi_records, citations, clock_events, spec_chunks, approved_rulings, app_settings, llm_usage"]
-    Prop["Jira Issue Property (plumbline-analysis)<br/>Compact metadata only (no excerpts)"]
+    Prop["Jira Issue Property (gridproof-analysis)<br/>Compact metadata only (no excerpts)"]
     Access["confluenceAccess.js<br/>Read-time asUser() redaction"]
     TWG["Teamwork Graph API<br/>reviewerRouter.js & teamworkGraphContext.js (JQL fallback)"]
   end
-
-> **Backward compatibility:** Internal storage and resolver identifiers (`plumbline-analysis`, `plumbline_config`, `plumbline.approval`, `plumbline-rfi`/`plumbline-sample` labels, and `savePlumblineSettings`) are intentionally preserved so existing site records are never orphaned.
 
   subgraph RovoMCP["Rovo Agent & External MCP (11 Tools)"]
     Rovo["rovo:agent + rovo:skill + rovo:mcp"]

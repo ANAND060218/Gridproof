@@ -3,7 +3,7 @@ import { toPlainText } from './adfText';
 export function isRfiIssue(issue, config = null) {
   const fields = issue?.fields ?? {};
   const labels = fields.labels ?? issue?.labels ?? [];
-  const isSample = labels.some((label) => typeof label === 'string' && ['plumbline-sample', 'gridproof-sample'].includes(label.toLowerCase()));
+  const isSample = labels.some((label) => typeof label === 'string' && label.toLowerCase() === 'gridproof-sample');
   const projectKey = (fields.project?.key ?? issue?.projectKey ?? '').toLowerCase();
   const configuredProjects = config?.rfiProjects?.map((key) => key.toLowerCase()) ?? [];
   if (!isSample && configuredProjects.length > 0 && !configuredProjects.includes(projectKey)) {
@@ -20,7 +20,7 @@ export function isRfiIssue(issue, config = null) {
 
   return matchesConfiguredType
     || labels.some((label) => typeof label === 'string' && (
-      /^(?:plumbline-)?rfi$/i.test(label)
+      /^(?:gridproof-)?rfi$/i.test(label)
       || (configuredLabel && label.toLowerCase() === configuredLabel)
     ))
     || /^\s*\[?RFI(?:-\d+)?\]?[:\s-]/i.test(summary);

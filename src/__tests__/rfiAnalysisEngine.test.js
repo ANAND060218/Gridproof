@@ -37,7 +37,7 @@ describe('RFI analysis engine', () => {
 
   it('recognizes RFI issue types and labels without matching ordinary work', () => {
     expect(isRfiIssue({ fields: { issuetype: { name: 'RFI' }, summary: 'Slab question' } })).toBe(true);
-    expect(isRfiIssue({ fields: { labels: ['plumbline-rfi'], summary: 'Slab question' } })).toBe(true);
+    expect(isRfiIssue({ fields: { labels: ['gridproof-rfi'], summary: 'Slab question' } })).toBe(true);
     expect(isRfiIssue({ fields: { issuetype: { name: 'Task' }, summary: 'Update drawing register' } })).toBe(false);
   });
 
@@ -45,7 +45,7 @@ describe('RFI analysis engine', () => {
     const config = {
       rfiProjects: ['CLSD'],
       rfiIssueTypes: ['Request for Information'],
-      rfiLabel: 'plumbline-rfi',
+      rfiLabel: 'gridproof-rfi',
     };
     expect(isRfiIssue({
       fields: {

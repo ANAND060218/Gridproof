@@ -91,8 +91,8 @@ export async function listApprovedClarifications(limit = 25) {
   }));
 }
 
-// Keep internal settings key stable so existing site configurations are not orphaned.
-export async function getAppSettings(key = 'plumbline_config') {
+// App settings storage key.
+export async function getAppSettings(key = 'gridproof_config') {
   const result = await sql.prepare(
     'SELECT setting_value FROM app_settings WHERE setting_key = ?',
   ).bindParams(key).execute();
@@ -100,7 +100,7 @@ export async function getAppSettings(key = 'plumbline_config') {
   return row ? JSON.parse(row.setting_value) : {};
 }
 
-export async function saveAppSettings(settings, key = 'plumbline_config') {
+export async function saveAppSettings(settings, key = 'gridproof_config') {
   await sql.prepare(
     'INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = VALUES(updated_at)',
   ).bindParams(key, JSON.stringify(settings ?? {}), timestamp()).execute();
