@@ -1,4 +1,4 @@
-import { parseNumberToken } from './citationVerifier';
+import { measurementTokens, parseNumberToken } from './citationVerifier';
 
 const LENGTH_TO_MM = Object.freeze({
   mm: 1,
@@ -71,8 +71,8 @@ function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' }
   const results = [];
 
   for (const clause of (clauses.length > 0 ? clauses : [fullText])) {
-    const attribute = detectAttribute(clause, fullText);
-    for (const match of clause.matchAll(VALUE_UNIT_PATTERN)) {
+    for (const { match, role, attribute: local } of measurementTokens(clause, VALUE_UNIT_PATTERN)) {
+      const attribute = detectAttribute(local ?? clause, fullText);
       const numeric = parseNumberToken(match[1], decimalSeparator);
       const unit = match[2].toLowerCase();
       if (!Number.isFinite(numeric)) {
@@ -84,6 +84,7 @@ function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' }
       if (LENGTH_TO_MM[unit] !== undefined) {
         const mm = Math.round(numeric * LENGTH_TO_MM[unit] * 100) / 100;
         results.push({
+          role,
           dimension: 'length',
           attributeKey: attribute.key,
           attributeLabel: attribute.label,
@@ -94,6 +95,7 @@ function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' }
       } else if (PRESSURE_TO_MPA[unit] !== undefined) {
         const mpa = Math.round(numeric * PRESSURE_TO_MPA[unit] * 1000) / 1000;
         results.push({
+          role,
           dimension: 'pressure',
           attributeKey: attribute.key,
           attributeLabel: attribute.label,
@@ -104,6 +106,7 @@ function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' }
       } else if (TIME_TO_HR[unit] !== undefined) {
         const hr = Math.round(numeric * TIME_TO_HR[unit] * 100) / 100;
         results.push({
+          role,
           dimension: 'time',
           attributeKey: attribute.key,
           attributeLabel: attribute.label,
@@ -114,6 +117,7 @@ function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' }
       } else if (FORCE_TO_KN[unit] !== undefined) {
         const kn = Math.round(numeric * FORCE_TO_KN[unit] * 1000) / 1000;
         results.push({
+          role,
           dimension: 'force',
           attributeKey: attribute.key,
           attributeLabel: attribute.label,
@@ -128,7 +132,7 @@ function parseMeasurements(text, { allowedUnits = null, decimalSeparator = '.' }
 }
 
 export function analyzeDiscrepancies(sources = [], { governingSource = null, allowedUnits = null, decimalSeparator = '.' } = {}) {
-  if (!Array.isArray(sources) || sources.length < 2) {
+  if (!Array.isArray(sources) || !sources.length) {
     return { hasDiscrepancy: false, hasEquivalence: false, rows: [], equivalentRows: [], summary: null };
   }
 
@@ -156,6 +160,7 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
       const groupKey = `${measurement.dimension}::${attrKey}`;
       const list = groups.get(groupKey) ?? [];
       list.push({
+        marker: source.marker,
         source: source.type ?? 'Source',
         reference: source.title ?? source.issueKey ?? source.marker ?? 'Source',
         attribute: attrLabel,
@@ -163,7 +168,10 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
         convertedValue: measurement.converted,
         normalized: measurement.normalized,
         versionOrDate: source.versionNumber ? `v${source.versionNumber}` : (source.issueKey ?? '—'),
-        governing: Boolean(governingSource && (source.title === governingSource || source.marker === governingSource)),
+        role: measurement.role,
+        issueKey: source.issueKey,
+        pageId: source.pageId,
+        governing: measurement.role === 'active' && Boolean(governingSource && (source.title === governingSource || source.marker === governingSource)),
       });
       groups.set(groupKey, list);
     }
@@ -172,7 +180,8 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
   const conflictingGroups = [...groups.values()].filter((group) => {
     const distinctSources = new Set(group.map((item) => item.reference));
     const distinctValues = new Set(group.map((item) => item.normalized));
-    return distinctSources.size >= 2 && distinctValues.size >= 2;
+    const multipleCandidates = new Set(group.filter(r => r.governing).map(r => r.normalized)).size > 1;
+    return multipleCandidates || (distinctSources.size >= 2 && distinctValues.size >= 2);
   });
 
   if (conflictingGroups.length === 0) {
@@ -184,7 +193,7 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
     });
     if (equivalentGroup) {
       const dedupedEq = [...new Map(
-        equivalentGroup.map((row) => [`${row.reference}::${row.value}`, row]),
+        equivalentGroup.map((row) => [`${row.marker ?? row.reference}::${row.value}`, row]),
       ).values()];
       return {
         hasDiscrepancy: false,
@@ -200,13 +209,21 @@ export function analyzeDiscrepancies(sources = [], { governingSource = null, all
 
   const conflicts = conflictingGroups.map((group) => {
     const deduped = [...new Map(
-      group.map((row) => [`${row.reference}::${row.value}`, row]),
+      group.map((row) => [`${row.marker ?? row.reference}::${row.value}`, row]),
     ).values()];
+    const candidates = deduped.filter(row => row.governing);
+    const ambiguous = new Set(candidates.map(row => row.normalized)).size > 1;
+    if (ambiguous) candidates.forEach(row => { row.governing = false; });
     const gov = deduped.find((row) => row.governing);
+    if (gov) {
+      for (const row of deduped) {
+        if (!row.governing && row.normalized === gov.normalized) row.role = 'corroborating';
+      }
+    }
     const attributeLabel = deduped[0]?.attribute ?? 'Measurement';
     const summary = gov
       ? `${gov.reference} (${gov.value}) governs ${attributeLabel.toLowerCase()} over conflicting values.`
-      : `Conflicting ${attributeLabel.toLowerCase()} values found across sources.`;
+      : `Conflicting ${attributeLabel.toLowerCase()} values require engineering review.`;
     return {
       attribute: attributeLabel,
       rows: deduped,

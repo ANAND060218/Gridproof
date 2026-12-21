@@ -6384,7 +6384,7 @@ ET
         const refLabel = row.reference ?? row.ref ?? row.versionOrDate ?? "";
         const ver = refLabel ? ` (${refLabel})` : "";
         const isGov = Boolean(row.governing ?? row.isGoverning);
-        addParagraphs(`- ${row.source ?? ""}${ver}: ${row.value ?? ""} [${isGov ? "Governing" : "Overridden/Conflicting"}]`, {
+        addParagraphs(`- ${row.source ?? ""}${ver}: ${row.value ?? ""} [${isGov ? "Governing" : row.role === "previous" ? "Superseded" : "Overridden/Conflicting"}]`, {
           size: 9,
           indent: 12
         });

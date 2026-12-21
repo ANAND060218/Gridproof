@@ -22,6 +22,8 @@ jest.mock('../services/confluencePages', () => ({
 import api from '@forge/api';
 import { listSpecChunks } from '../services/rfiStore';
 import { listConfluencePagesInSpace } from '../services/confluencePages';
+import { verifyReply } from '../services/citationVerifier';
+import { buildStyledPdfString } from '../frontend/rfi-report-frame/rfiReportBuilder';
 import { retrieveRfiEvidence } from '../services/rfiEvidence';
 
 const specPage = {
@@ -334,6 +336,7 @@ describe('retrieveRfiEvidence', () => {
       existingAnalysis: { specPageId: 'page-1', changeOrderKey: 'ENG-44' },
     });
     expect(mismatched.analysis.governingSource).toContain('03 30 00');
+    expect(mismatched.analysis.draft).toContain('225 mm');
 
     const matched = await retrieveRfiEvidence({
       questionText: 'Concrete slab at Level 3 Grid B4, Drawing S-204.',
@@ -357,6 +360,19 @@ describe('retrieveRfiEvidence', () => {
       projectKey: 'CLSD',
       existingAnalysis: { specPageId: 'page-1', changeOrderKey: 'CLSD-126' },
     });
+    expect(result.analysis.discrepancy.rows.filter(r => r.governing).map(r => r.value)).toEqual(['250 mm']);
+    const check = text => verifyReply(text + ' [CLSD-126].', result.analysis);
+    expect(verifyReply(result.analysis.draft, result.analysis).verified).toBe(true);
+    expect(check('Use 250 mm at Grid B4').verified).toBe(true);
+    expect(check('Use 250 mm instead of 225 mm at Grid B4').verified).toBe(true);
+    for (const phrase of ['Use 25 mm', 'Use 225 mm', 'Use 225 mm instead of 250 mm at Grid B4',
+      'Use 250 mm at Grid C2', 'Use 250 mm [FABRICATED]', 'Use 250 mm cover', 'Do not use 250 mm']) {
+      expect(check(phrase).verified).toBe(false);
+    }
+    const report = buildStyledPdfString({ issueKey: 'CLSD-127', record: result });
+    expect(report).toContain('250 mm [Governing]');
+    expect(report).not.toContain('225 mm [Governing]');
+    expect(result.analysis.discrepancy.summary).toContain('(250 mm)');
     expect(result.analysis.governingSource).toContain('CO-04');
     expect(result.analysis.draft).toContain('250 mm');
   });
@@ -475,5 +491,19 @@ describe('retrieveRfiEvidence', () => {
     expect(result.status).toBe('awaiting_review');
     expect(result.analysis.governingSource).toContain('03 20 00');
     expect(result.analysis.draft).toContain('50 mm');
+  });
+  it('distinguishes identical section numbers on different pages and stops on conflicting text', async () => {
+    const other = JSON.parse(JSON.stringify(specPage));
+    other.id = 'page-2';
+    const run = () => retrieveRfiEvidence({ questionText: 'Level 3 slab thickness at Grid C2',
+      projectKey: 'ENG', config: { specSpaces: ['space-1'] } });
+    listConfluencePagesInSpace.mockResolvedValue({ pages: [specPage, other], incomplete: false });
+    const result = await run();
+    expect(result.analysis.evidenceRows.filter(r => r.isGoverning)).toHaveLength(1);
+    expect(new Set(result.analysis.evidenceRows.map(r => r.marker)).size).toBe(2);
+    other.body.atlas_doc_format.value = other.body.atlas_doc_format.value.replace('225 mm', '240 mm');
+    const disputed = await run();
+    expect(disputed.status).toBe('evidence_pending');
+    expect(disputed.analysis.draft).toBeNull();
   });
 });

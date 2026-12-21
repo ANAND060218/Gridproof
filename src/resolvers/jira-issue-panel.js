@@ -13,7 +13,7 @@ import {
   saveClockEvent,
   saveRfiAnalysis,
 } from '../services/rfiStore';
-import { findSupersededValueConflicts, verifyDraftCitations } from '../services/citationVerifier';
+import { verifyReply } from '../services/citationVerifier';
 import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
 import { readJiraIssue } from '../services/jiraIssue';
 import { isRfiIssue } from '../services/rfiAnalysisEngine';
@@ -104,32 +104,6 @@ async function getStoredOrPropertyRecord(issueKey, userId) {
     };
   }
   return { record, clockEvents };
-}
-
-function buildVerificationSources(analysis, citations = []) {
-  const precedentSources = (analysis?.matchedPrecedents ?? [])
-    .filter((p) => p && !p.stale && !p.restricted && p.issueKey && typeof p.answer === 'string' && p.answer.trim())
-    .map((p) => ({
-      marker: p.issueKey,
-      sourceType: 'jira',
-      issueKey: p.issueKey,
-      title: `Approved Precedent ${p.issueKey}`,
-      text: p.answer,
-    }));
-
-  const rawSources = [
-    ...(analysis?.verifiedCitations ?? []),
-    ...(Array.isArray(citations) ? citations : []),
-    ...precedentSources,
-  ];
-  return [...new Map(
-    rawSources
-      .filter((item) => item && !item.restricted && typeof item.text === 'string' && item.text.length > 0)
-      .map((item) => [item.marker ?? item.id ?? `${item.pageId}:${item.sectionNumber}`, {
-        ...item,
-        marker: item.marker ?? item.id ?? `SPEC-${String(item.sectionNumber ?? '').replace(/\s+/g, '-')}`,
-      }]),
-  ).values()];
 }
 
 const MAX_INLINE_IMAGE_BYTES = 512 * 1024;
@@ -265,6 +239,8 @@ resolver.define('getRfiPanelData', async (req) => {
       : null,
     imageAttachments,
     relatedWork,
+    issueSummary: issue?.fields?.summary,
+    reviewerName: issue?.fields?.assignee?.displayName,
     matchesRfiRules,
     unrestrictedApprovalMode: !config.coordinatorGroup && !config.reviewerGroup,
     canApprove: Boolean(userId && assignedAccountId === userId),
@@ -319,6 +295,9 @@ resolver.define('submitRfiClarification', async (req) => {
     throw new Error('This RFI cannot accept clarifications in its current status.');
   }
 
+  if (/^\d+$/.test(text.trim()) && record.analysis?.missingInformation?.some(item => /grid|zone/i.test(item))) {
+    throw new Error('Specify the grid or zone, for example Level 3 Server Room, Grid B4.');
+  }
   const clarification = {
     text: text.trim(),
     submittedAt: new Date().toISOString(),
@@ -330,6 +309,8 @@ resolver.define('submitRfiClarification', async (req) => {
     analysis: {
       ...record.analysis,
       draft: null,
+      discrepancy: null,
+      evidenceRows: [],
       evidenceComplete: false,
       verifiedCitations: [],
       governingSource: null,
@@ -553,89 +534,55 @@ resolver.define('approveAndPublishRfi', async (req) => {
         : 'jira_public_comment';
 
   const trimmedReply = officialReply.trim();
-  const overrideReason = typeof req?.payload?.overrideReason === 'string' ? req.payload.overrideReason.trim() : '';
-  const storedCitations = typeof listCitations === 'function' ? await listCitations(issueKey) : [];
-  const verificationSources = buildVerificationSources(record.analysis, storedCitations);
-
-  const editedFromDraft = typeof record.analysis?.draft === 'string' && trimmedReply !== record.analysis.draft.trim();
-  let supersededConflicts = [];
-  if (editedFromDraft && record.status === 'awaiting_review') {
-    supersededConflicts = findSupersededValueConflicts(trimmedReply, record.analysis?.discrepancy, {
-      units: config.units,
-      decimalSeparator: config.decimalSeparator,
-    });
-    if (supersededConflicts.length > 0 && overrideReason.length < 10) {
-      const first = supersededConflicts[0];
-      throw new Error(`Edited reply states a superseded value (${first.overridden}) instead of the governing value (${first.governing}). Update the reply or supply an override reason (min 10 characters).`);
+  let publishAnalysis = record.analysis;
+  if (record.status === 'publishing') {
+    if (publishAnalysis.pendingOfficialReply !== trimmedReply) {
+      throw new Error('A different official reply is already being published. Resume with the saved reply.');
     }
-  }
-  let editVerification = { verified: true, verifiedCount: 0, flaggedCount: 0, unverifiedSentences: [], verifiedCitations: [] };
-  if (verificationSources.length > 0 && record.status === 'awaiting_review') {
-    editVerification = verifyDraftCitations(trimmedReply, verificationSources, {
-      units: config.units,
-      decimalSeparator: config.decimalSeparator,
-    });
-    if (!editVerification.verified && overrideReason.length < 10) {
-      const reasons = editVerification.unverifiedSentences.map((u) => u.reason).join(' ');
-      throw new Error(`Edited reply failed citation verification: ${reasons} Fix the numbers/citations or supply an override reason (min 10 characters).`);
+    if (publishAnalysis.publishReviewer !== accountId || publishAnalysis.replyMode !== replyMode) {
+      throw new Error('Resume with the original reviewer and publication mode. Missing audit details require administrator review.');
     }
-  } else if (editedFromDraft && verificationSources.length === 0 && overrideReason.length < 10) {
-    const measRegex = /\b\d+(?:[.,]\d+)?\s?(?:mm|cm|m|inches?|ft|feet|psi|ksi|kpa|mpa|gpa|kn|kg|lbs?|°[cf])/gi;
-    const origNums = new Set((String(record.analysis?.draft ?? '').match(measRegex) ?? []).map((m) => m.toLowerCase()));
-    const newNums = (trimmedReply.match(measRegex) ?? []).map((m) => m.toLowerCase());
-    const introducedUnverifiedNum = newNums.some((n) => !origNums.has(n));
-    if (introducedUnverifiedNum) {
-      throw new Error('Edited reply introduces numeric claims without verified source citations. Supply an override reason (min 10 characters) or revert to the drafted answer.');
+  } else {
+    const stored = typeof listCitations === 'function' ? await listCitations(issueKey) : [];
+    const visible = await redactInaccessibleConfluenceData({ analysis: record.analysis, citations: stored });
+    const check = verifyReply(trimmedReply, visible.analysis, visible.citations, config);
+    const reason = typeof req.payload.overrideReason === 'string' ? req.payload.overrideReason.trim() : '';
+    if (!check.verified && reason.length < 10) {
+      throw new Error('Edited reply failed citation verification. ' + check.summary + ' Fix the reply or document a human override (minimum 10 characters).');
     }
-  }
-
-  const approverName = issue?.fields?.assignee?.displayName
-    ?? record.analysis?.assignedReviewer?.displayName
-    ?? accountId;
-  const publishId = record.analysis?.publishId ?? randomUUID();
-  const overrideUsed = (!editVerification.verified || supersededConflicts.length > 0) && overrideReason.length >= 10;
-  let publishAnalysis = {
-    ...record.analysis,
-    pendingOfficialReply: trimmedReply,
-    publishId,
-    replyMode,
-    editedFromDraft,
-    publishVerificationPassed: editVerification.verified && supersededConflicts.length === 0,
-    overrideUsed,
-    overrideReason: overrideUsed ? overrideReason : null,
-  };
-  if (record.status === 'publishing' && record.analysis?.pendingOfficialReply !== trimmedReply) {
-    throw new Error('A different official reply is already being published. Resume with the saved reply or contact an administrator.');
-  }
-  if (record.status === 'awaiting_review') {
     publishAnalysis = {
-      ...publishAnalysis,
+      ...record.analysis,
+      pendingOfficialReply: trimmedReply, publishId: randomUUID(), replyMode,
+      publishReviewer: accountId,
+      approverName: issue?.fields?.assignee?.displayName ?? record.analysis?.assignedReviewer?.displayName ?? accountId,
+      editedFromDraft: trimmedReply !== record.analysis?.draft?.trim(),
+      publishVerificationPassed: check.verified,
+      verificationState: check.verified ? 'verified' : 'human_override',
+      originalVerificationState: check.state,
+      verificationReasons: check.reasons,
+      publicationMarkers: check.verified ? check.markers : [],
+      overrideUsed: !check.verified,
+      overrideReason: check.verified ? null : reason,
       publishStartedAt: new Date().toISOString(),
     };
-    const claimed = await claimRfiApproval({
-      issueKey,
-      analysis: publishAnalysis,
-    });
-    if (!claimed) {
+    if (!await claimRfiApproval({ issueKey, analysis: publishAnalysis })) {
       throw new Error('Another publish action has already started for this RFI. Refresh the panel before trying again.');
     }
     await syncRfiProperty(issueKey, accountId);
   }
-
-  const citations = editVerification.verifiedCitations?.length
-    ? editVerification.verifiedCitations
-    : (record.analysis?.verifiedCitations ?? []);
+  const { publishId, approverName, overrideUsed, overrideReason, editedFromDraft } = publishAnalysis;
+  const citations = publishAnalysis.publicationMarkers ?? [];
   const auditLines = [
     overrideUsed ? 'UNVERIFIED OVERRIDE — Published with human override bypassing failed verification.' : null,
     `gridproof Audit Record — Approved by ${approverName} (${accountId}) (${replyMode})`,
-    editedFromDraft ? 'Draft edit status: Edited by assigned reviewer prior to publish.' : 'Draft edit status: Unmodified verified draft.',
+    editedFromDraft ? 'Draft edit status: Edited by assigned reviewer prior to publish.' : 'Draft edit status: Unmodified draft.',
     overrideUsed && overrideReason ? `Citation verification override reason: ${overrideReason}` : null,
     !config.reviewerGroup ? 'Governance notice: No reviewerGroup configured; assignment relied on Jira project permissions.' : null,
     record.analysis?.governingSource ? `Governing source: ${record.analysis.governingSource}` : null,
     record.analysis?.precedenceReason ? `Precedence: ${record.analysis.precedenceReason}` : null,
-    citations.length
-      ? `Verified citations: ${citations.map((c) => `[${c.marker}] ${c.title} (${c.sourceType === 'jira' ? c.issueKey : `Confluence v${c.versionNumber}`})`).join('; ')}`
-      : 'Verified citations: none recorded.',
+    'Verification outcome ' + publishAnalysis.originalVerificationState,
+    overrideUsed ? publishAnalysis.verificationReasons?.join(' ') : null,
+    citations.length ? 'Verified citations ' + citations.join(', ') : 'No verified citations.',
   ].filter(Boolean);
 
   let replyCommentId = record.analysis?.replyCommentId ?? null;
@@ -661,15 +608,14 @@ resolver.define('approveAndPublishRfi', async (req) => {
     if (!commentResponse.ok) {
       const details = await commentResponse.text();
       const failure = new Error(`Publishing official reply on ${issueKey} failed with HTTP ${commentResponse.status}${details ? `: ${details}` : '.'}`);
-      await saveRfiAnalysis({
-        issueKey,
-        status: 'awaiting_review',
-        analysis: {
-          ...record.analysis,
-          pendingOfficialReply: null,
-          publishStartedAt: null,
-        },
-      });
+      // A timeout or server error may follow a successful POST. Keep the claim
+      // and reconcile the comment property before any retry.
+      if (commentResponse.status >= 400 && commentResponse.status < 500 && commentResponse.status !== 408) {
+        await saveRfiAnalysis({
+          issueKey, status: 'awaiting_review',
+          analysis: { ...record.analysis, pendingOfficialReply: null, publishStartedAt: null },
+        });
+      }
       await syncRfiProperty(issueKey, accountId);
       throw failure;
     }
@@ -818,6 +764,7 @@ resolver.define('verifyDraftPreview', async (req) => {
       verified: false,
       verifiedCount: 0,
       flaggedCount: 1,
+      state: 'insufficient_evidence',
       summary: 'Enter reply text to verify.',
       reasons: ['Reply text is empty.'],
     };
@@ -834,6 +781,7 @@ resolver.define('verifyDraftPreview', async (req) => {
       verified: false,
       verifiedCount: 0,
       flaggedCount: 1,
+      state: 'insufficient_evidence',
       summary: 'Analyze this RFI before verifying edits.',
       reasons: ['No analysis record found.'],
     };
@@ -846,55 +794,7 @@ resolver.define('verifyDraftPreview', async (req) => {
   const redactedCitations = redacted?.citations ?? storedCitations;
 
   const config = normalizeConfig(configRaw);
-  const conflicts = findSupersededValueConflicts(candidate, redactedAnalysis?.discrepancy, {
-    units: config.units,
-    decimalSeparator: config.decimalSeparator,
-  });
-  if (conflicts.length > 0) {
-    const first = conflicts[0];
-    return {
-      verified: false,
-      verifiedCount: 0,
-      flaggedCount: conflicts.length,
-      summary: `Blocked — "${first.overridden}" is superseded by governing "${first.governing}".`,
-      reasons: conflicts.map((c) => `Superseded value ${c.overridden} used instead of governing ${c.governing}.`),
-    };
-  }
-
-  const verificationSources = buildVerificationSources(redactedAnalysis, redactedCitations);
-
-  if (verificationSources.length === 0) {
-    return {
-      verified: true,
-      verifiedCount: 0,
-      flaggedCount: 0,
-      summary: 'No numeric/section citations to check.',
-      reasons: [],
-    };
-  }
-
-  const check = verifyDraftCitations(candidate, verificationSources, {
-    units: config.units,
-    decimalSeparator: config.decimalSeparator,
-  });
-  if (!check.verified) {
-    const reasons = check.unverifiedSentences.map((u) => u.reason);
-    return {
-      verified: false,
-      verifiedCount: check.verifiedCount,
-      flaggedCount: check.flaggedCount,
-      summary: `Blocked — ${reasons[0] ?? 'Unverified claim detected.'}`,
-      reasons,
-    };
-  }
-
-  return {
-    verified: true,
-    verifiedCount: check.verifiedCount,
-    flaggedCount: 0,
-    summary: `Verified — ${check.verifiedCount}/${check.verifiedCount} sentence(s) matched.`,
-    reasons: [],
-  };
+  return verifyReply(candidate, redactedAnalysis, redactedCitations, config);
 });
 
 resolver.define('publishRulingToConfluence', async (req) => {

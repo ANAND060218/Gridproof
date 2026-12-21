@@ -145,7 +145,10 @@ export function analyzeRfiQuestion({ summary = '', description = '', config = nu
   const missingInformation = [];
   const nonDrawingPrefixes = config?.nonDrawingPrefixes ?? DEFAULT_NON_DRAWING_PREFIXES;
   const drawings = getUnverifiedDrawings(questionText, { nonDrawingPrefixes });
-  const hasLocation = LOCATION_PATTERN.test(questionText) || NAMED_ZONE_PATTERN.test(questionText);
+  const missingGrid = /\b(?:grid|zone)[^\n.]{0,45}\b(?:omitted|missing|unknown|unspecified)\b/i.test(questionText);
+  const hasLocation = missingGrid
+    ? /\b(?:grid|zone)\s+(?:[a-z]{1,3}[- ]?)?\d+[a-z]?\b/i.test(questionText)
+    : LOCATION_PATTERN.test(questionText) || NAMED_ZONE_PATTERN.test(questionText);
   const mentionsDrawing = EXPLICIT_DRAWING_REFERENCE.test(questionText);
 
   if (!questionText) {

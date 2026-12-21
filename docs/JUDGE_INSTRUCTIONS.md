@@ -20,15 +20,29 @@ Use any Atlassian Cloud site with **Jira** (or Jira Service Management), **Confl
 ## 3. Configure & Load Sample Data
 1. Open **Apps → gridproof RFI Desk → `Target Project & Sample`**.
 2. Explicitly choose your **Target Jira Project** (Step 1) and **Target Confluence Spec Space** (Step 2).
-3. Click **Load Sample Project** (creates v2 Confluence specs, approved change order `CO-04`, 10 sample RFIs across 4 disciplines including answered RFIs, overdue `[RFI-17]`, and open `[RFI-7]`).
+3. In **Automation & AI**, confirm that Approved or Done is reachable on a new issue, directly or via In Progress, In Review or Pending. If your workflow uses a different approval status, enter its exact name and save. Never map a cancellation to approval. Click **Load Sample Project** (creates v2 Confluence specs, approved change order `CO-04`, 10 sample RFIs across 4 disciplines including answered RFIs, overdue `[RFI-17]`, and open `[RFI-7]`).
 4. Click **Run Health Check** to verify green `OK` status across Jira, Confluence, Indexed Spec Chunks, and Teamwork Graph.
 
-## 4. Test the End-to-End Flow
-1. Open `[RFI-7] Drawing S-204 slab thickness discrepancy`:
-   - Submit clarification `Level 3 Server Room, Grid B4` → contract clock resumes and re-analyzes.
-   - Confirm **CO-04** governs (`250 mm`), **Discrepancy Table + `HorizontalBarChart`** compares only slab-thickness values (`200 / 225 / 250 mm`), and **Related Work** + **Suggested Reviewer** load.
-   - Test **Edit Verification Gate**: change `250 mm` to `25 mm` and click **Approve & Publish Official Reply** → blocked unless an `overrideReason` is supplied.
-   - Revert to `250 mm`, assign yourself as reviewer, and click **Approve & Publish Official Reply** → public reply + internal audit comment (with display names) posted.
-2. Open a Confluence spec page to verify the **gridproof Spec Citations** byline (`confluence:contentBylineItem`).
-3. Open **Ask Rovo → gridproof RFI Desk** and test all 11 tools (`get-rfi-context`, `get-rfi-evidence`, `get-related-work`, `rfi-stats`, `analyze-rfi`, `verify-rfi-draft`, etc.).
+## 4. Reproduce the decision
+
+1. Open the issue whose summary begins with `[RFI-7]`. Record its **actual Jira key** and the separate change order key. CO-04 is a title. Use the bracketed marker from the generated draft in every verification request.
+2. Confirm the clarification pause. Submit `Level 3 Server Room, Grid B4`. Expect **250 mm** as the only governing slab value. Check the order status, scope and linked sources if the answer differs. Existing cancelled samples remain cancelled. Use a fresh sample in a sandbox or correct the sample workflow before testing.
+3. Use **Verify Edit Now** with each sentence below. Replace `KEY` with the order marker, keeping one pair of brackets.
+
+| Candidate | Expected |
+|---|---|
+| Use 250 mm instead of 225 mm at Grid B4 [KEY]. | Verified |
+| Use 225 mm instead of 250 mm at Grid B4 [KEY]. | Conflict |
+| Use 250 mm at Grid C2 [KEY]. | Conflict |
+| Use 250 mm at Grid B4 [KEY] [FAKE-99]. | Conflict |
+| Use 25 mm at Grid B4 [KEY]. | Conflict |
+
+4. Before signing, update the clarification to `Level 3 Grid C2` and re-analyze. With no other change order, the **225 mm** specification governs. Restore B4 and wait for the 250 mm draft. Verify the full draft, assign yourself, then approve in the test project. Check the posted answer, audit comment, closed clock and PDF. Log the ruling to Confluence.
+5. For revision impact, approve a sample firestopping RFI that cites section 07 84 00. Edit that section in the sample book from 2 hr to 3 hr and publish. Open the Gridproof byline. Inspect version links and affected decisions. A missing snapshot requires manual comparison. No approved reply changes automatically.
+
+## 5. Check integrations
+
+1. Ask the Gridproof Rovo agent to identify overdue RFIs, retrieve the evidence for the actual issue key, explain the governing order and suggest a reviewer. Confirm that publishing requires a human in Jira.
+2. In an [external MCP client](../skill.md), enable Gridproof tools. Invoke `get-rfi-context`, then `get-rfi-evidence` using the Jira key. Copy the order marker from the draft and call `verify-rfi-draft` with that issueKey and the reversed candidate above as candidateText. Inspect the conflict. Generic Jira search alone does not demonstrate this tool.
+3. Open **Context & Routing**. Compare Jira history, the Confluence editor and Teamwork Graph workload. If Graph is unavailable, look for the Jira fallback notice.
 4. Click **Remove Sample** in `Target Project & Sample` to delete all seeded records.

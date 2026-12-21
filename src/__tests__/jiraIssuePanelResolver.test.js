@@ -183,7 +183,7 @@ describe('Jira issue panel resolver identity', () => {
       analysis: {
         questionText: 'Drawing S-204 slab thickness at Grid B4',
         draft: '250 mm governs [CLSD-16].',
-        verifiedCitations: [{ marker: 'CLSD-16', title: 'CO-04', sourceType: 'jira', issueKey: 'CLSD-16' }],
+        verifiedCitations: [{ marker: 'CLSD-16', title: 'CO-04', text: 'Use 250 mm slab.', sourceType: 'jira', issueKey: 'CLSD-16' }],
       },
     });
     listClockEvents.mockResolvedValue([{ type: 'started', at: '2026-12-10 10:00:00', details: { responseDays: 5 } }]);
@@ -279,7 +279,7 @@ describe('Jira issue panel resolver identity', () => {
         accountId: 'reviewer-1',
         extension: { issue: { key: 'CLSD-17' } },
       },
-      payload: { officialReply: 'Answer [CLSD-16].' },
+      payload: { officialReply: 'Answer [CLSD-16].', overrideReason: 'Confirmed on signed drawing' },
     };
 
     await expect(handler.approveAndPublishRfi(request))
@@ -292,11 +292,10 @@ describe('Jira issue panel resolver identity', () => {
     getRfiRecord.mockResolvedValue({
       status: 'publishing',
       analysis: {
-        ...originalRecord.analysis,
-        pendingOfficialReply: 'Answer [CLSD-16].',
-        replyCommentId: 'public-1',
+        ...saveRfiAnalysis.mock.calls.at(-1)[0].analysis,
       },
     });
+    delete request.payload.overrideReason;
     const result = await handler.approveAndPublishRfi(request);
 
     expect(result.status).toBe('replied');
@@ -305,7 +304,7 @@ describe('Jira issue panel resolver identity', () => {
     expect(requestJira.mock.calls[3][0]).toContain('/issue/CLSD-17/comment');
     expect(saveRfiAnalysis).toHaveBeenLastCalledWith(expect.objectContaining({
       status: 'replied',
-      analysis: expect.objectContaining({ replyCommentId: 'public-1', auditCommentId: 'audit-1' }),
+      analysis: expect.objectContaining({ replyCommentId: 'public-1', auditCommentId: 'audit-1', overrideUsed: true, publishVerificationPassed: false, originalVerificationState: 'insufficient_evidence', overrideReason: 'Confirmed on signed drawing' }),
     }));
   });
 
@@ -510,5 +509,25 @@ describe('Jira issue panel resolver identity', () => {
       payload: { officialReply: 'Use 225 mm slab [SPEC-03-30-00].' },
     });
     expect(restrictedBlocked.verified).toBe(false);
+  });
+  it('requires an explicit audited override when no source text is available', async () => {
+    readJiraIssue.mockResolvedValue({ fields: { assignee: { accountId: 'r1' } } });
+    getRfiRecord.mockResolvedValue({ status: 'awaiting_review', analysis: { draft: 'Use 250 mm.' } });
+    const req = { context: { accountId: 'r1', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Use 225 mm.' } };
+    expect(await handler.verifyDraftPreview(req)).toMatchObject({ verified: false, state: 'insufficient_evidence' });
+    await expect(handler.approveAndPublishRfi(req)).rejects.toThrow('Insufficient evidence');
+    expect(claimRfiApproval).not.toHaveBeenCalled();
+  });
+
+  it('prevents a reassigned reviewer from resuming another reviewer’s claim', async () => {
+    readJiraIssue.mockResolvedValue({ fields: { assignee: { accountId: 'new' } } });
+    getRfiRecord.mockResolvedValue({ status: 'publishing', analysis: {
+      pendingOfficialReply: 'Use 250 mm.', publishReviewer: 'original', replyMode: 'jira_public_comment',
+    } });
+    await expect(handler.approveAndPublishRfi({
+      context: { accountId: 'new', extension: { issue: { key: 'CLSD-17' } } },
+      payload: { officialReply: 'Use 250 mm.' },
+    })).rejects.toThrow('original reviewer');
   });
 });

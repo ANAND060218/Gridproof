@@ -16,7 +16,7 @@ import { enqueueIssueAnalysis } from './services/rfiAnalysisQueue';
 import { isRfiIssue } from './services/rfiAnalysisEngine';
 import { redactInaccessibleConfluenceData } from './services/confluenceAccess';
 import { getRelatedWorkForIssue } from './services/teamworkGraphContext';
-import { findSupersededValueConflicts, verifyDraftCitations } from './services/citationVerifier';
+import { verifyReply } from './services/citationVerifier';
 
 const MAX_RESULTS = 25;
 const MAX_SEARCH_CANDIDATES = 100;
@@ -447,6 +447,7 @@ export async function verifyRfiDraft(payload = {}) {
     if (!analysis) {
       return {
         issueKey: context.issue.issueKey,
+        state: 'insufficient_evidence',
         verified: false,
         verifiedCount: 0,
         flaggedCount: 1,
@@ -457,69 +458,7 @@ export async function verifyRfiDraft(payload = {}) {
     }
 
     const config = normalizeConfig((await getAppSettings?.()) ?? {});
-    const conflicts = findSupersededValueConflicts(candidateText, analysis.discrepancy, {
-      units: config.units,
-      decimalSeparator: config.decimalSeparator,
-    });
-    if (conflicts.length > 0) {
-      return {
-        issueKey: context.issue.issueKey,
-        verified: false,
-        verifiedCount: 0,
-        flaggedCount: conflicts.length,
-        summary: `Blocked: "${conflicts[0].overridden}" is superseded by governing "${conflicts[0].governing}".`,
-        conflicts,
-        unverifiedSentences: [],
-      };
-    }
-
-    const precedentSources = (analysis.matchedPrecedents ?? [])
-      .filter((p) => p && !p.stale && !p.restricted && p.issueKey && typeof p.answer === 'string' && p.answer.trim())
-      .map((p) => ({
-        marker: p.issueKey,
-        sourceType: 'jira',
-        issueKey: p.issueKey,
-        title: `Approved Precedent ${p.issueKey}`,
-        text: p.answer,
-      }));
-
-    const sources = [
-      ...(analysis.verifiedCitations ?? []),
-      ...(context.citations ?? []),
-      ...precedentSources,
-    ].filter((s) => s && !s.restricted && typeof s.text === 'string' && s.text.length > 0)
-      .map((s) => ({
-        ...s,
-        marker: s.marker ?? s.id ?? `SPEC-${String(s.sectionNumber ?? '').replace(/\s+/g, '-')}`,
-      }));
-
-    if (sources.length === 0) {
-      return {
-        issueKey: context.issue.issueKey,
-        verified: false,
-        verifiedCount: 0,
-        flaggedCount: 1,
-        summary: 'No accessible verified citations are available to check this draft.',
-        conflicts: [],
-        unverifiedSentences: [],
-      };
-    }
-
-    const check = verifyDraftCitations(candidateText, sources, {
-      units: config.units,
-      decimalSeparator: config.decimalSeparator,
-    });
-    return {
-      issueKey: context.issue.issueKey,
-      verified: check.verified,
-      verifiedCount: check.verifiedCount,
-      flaggedCount: check.flaggedCount,
-      summary: check.verified
-        ? `Verified: ${check.verifiedCount}/${check.verifiedCount} sentence(s) matched cited sources.`
-        : `Blocked: ${check.unverifiedSentences.map((u) => u.reason).join(' ')}`,
-      conflicts: [],
-      unverifiedSentences: check.unverifiedSentences,
-    };
+    return { issueKey: context.issue.issueKey, ...verifyReply(candidateText, analysis, context.citations, config) };
   });
 }
 

@@ -31,15 +31,53 @@ function buildMeasurementPattern(units = DEFAULT_UNITS) {
   return new RegExp(`(?<![A-Za-z0-9.])(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)\\s?(${escaped})(?![A-Za-z])`, 'gi');
 }
 
+// Keep replacement grammar local to adjacent values in one statement.
+function measurementRole(prefix, suffix, hasNext) {
+  if (/\b(?:do not|never|must not|shall not|avoid|reject|don['’]t)\b/i.test(prefix)) return 'negated';
+  if (/\b(?:instead of|rather than|replaces|supersedes|not|excluding)\s+(?:the |a |typical |previous |old )*$/i.test(prefix)
+      && !hasNext) return 'previous';
+  if (hasNext && (/\b(?:replac(?:e|ing)|supersed(?:e|ing)|chang(?:e|ing)|increase|reduce|from)\b/i.test(prefix)
+      && /\b(?:with|to|by)\b/i.test(suffix)
+      || /\b(?:replaced|superseded) by\b/i.test(suffix))) return 'previous';
+  if (/^\s*(?:is |was )?(?:prohibited|rejected|not permitted|not approved|not allowed|not required|not to be used)\b/i.test(suffix)) return 'negated';
+  return 'active';
+}
+
+function measurementAttribute(text) {
+  return ['cover', 'embedment', 'lap', 'splice', 'spacing', 'clearance', 'diameter', 'height', 'width', 'thickness', 'slab', 'slabs', 'thick']
+    .find(word => new RegExp('\\b' + word + '\\b', 'i').test(text))?.replace(/^(slabs?|thick)$/, 'thickness');
+}
+
+export function measurementTokens(text, pattern) {
+  const matches = [...text.matchAll(pattern)];
+  return matches.map((match, index) => {
+    const prev = matches[index - 1];
+    const next = matches[index + 1];
+    const prefix = text.slice(prev ? prev.index + prev[0].length : 0, match.index).split(/[;!?\n]|\.\s/).pop();
+    const tail = text.slice(match.index + match[0].length, next?.index);
+    const suffix = tail.split(/[;!?\n]|\.\s/)[0];
+    const role = measurementRole(prefix, suffix, Boolean(next && tail === suffix));
+    const prior = prefix.split(/\b(?:and|with|but)\b|,/i).pop();
+    const following = suffix.split(/\b(?:and|with|but)\b|,/i)[0];
+    const attribute = measurementAttribute(prior) ?? measurementAttribute(following);
+    return { match, role, attribute };
+  });
+}
+
+function locations(text) {
+  return [...String(text).matchAll(/\b(grid|level|zone|bay|column|room|area)\s+([a-z]{0,3}[- ]?\d+[a-z]?|[a-z])\b/gi)]
+    .map(([, kind, id]) => kind.toLowerCase() + ' ' + id.replace(/[- ]/g, '').toUpperCase());
+}
+
 export function extractMeasurementFacts(text, { units = DEFAULT_UNITS, decimalSeparator = '.' } = {}) {
   const pattern = buildMeasurementPattern(units);
   const facts = [];
-  for (const match of String(text ?? '').matchAll(pattern)) {
+  for (const { match, role, attribute } of measurementTokens(String(text ?? ''), pattern)) {
     const value = parseNumberToken(match[1], decimalSeparator);
     const rawUnit = match[2].toLowerCase();
     const unit = UNIT_ALIASES[rawUnit] ?? rawUnit;
     if (Number.isFinite(value)) {
-      facts.push({ kind: 'measurement', value, unit, raw: match[0].trim() });
+      facts.push({ kind: 'measurement', value, unit, raw: match[0].trim(), role, attribute });
     }
   }
   return facts;
@@ -69,7 +107,7 @@ function factMatchesSource(fact, sourceFacts) {
   if (fact.kind === 'standard') {
     return sourceFacts.some((sf) => sf.kind === 'standard' && sf.code === fact.code);
   }
-  return sourceFacts.some((sf) => sf.kind === 'measurement' && sf.unit === fact.unit && sf.value === fact.value);
+  return sourceFacts.some((sf) => sf.kind === 'measurement' && sf.unit === fact.unit && sf.value === fact.value && (fact.role === 'previous' || sf.role === 'active'));
 }
 
 function findSourceForMarker(marker, citations) {
@@ -95,10 +133,15 @@ export function verifyDraftCitations(draft, citations, { units = DEFAULT_UNITS, 
     }
 
     const markers = [...sentence.matchAll(/\[([^\]]+)\]/g)].map(([, marker]) => marker);
+    const claim = sentence.replace(/\[[^\]]*\]/g, '');
+    if (/[\[\]]/.test(claim) || !claim.replace(/[.!?,\s]/g, '')) {
+      unverifiedSentences.push({ sentence, reason: 'Provide a complete claim and citation marker.' });
+      continue;
+    }
     const sentenceFacts = [
-      ...extractMeasurementFacts(sentence, { units, decimalSeparator }),
-      ...extractSectionFacts(sentence),
-      ...extractStandardCodeFacts(sentence),
+      ...extractMeasurementFacts(claim, { units, decimalSeparator }),
+      ...extractSectionFacts(claim),
+      ...extractStandardCodeFacts(claim),
     ];
     const sources = markers.map((marker) => findSourceForMarker(marker, citations)).filter(Boolean);
     const sourceFacts = sources.flatMap((source) => [
@@ -111,6 +154,31 @@ export function verifyDraftCitations(draft, citations, { units = DEFAULT_UNITS, 
       .filter((fact) => !factMatchesSource(fact, sourceFacts))
       .map((fact) => fact.raw);
 
+    const unknown = markers.filter(marker => !findSourceForMarker(marker, citations));
+    const measures = sentenceFacts.filter(f => f.kind === 'measurement');
+    const scope = locations(claim);
+    const wrongScope = sources.some(source => {
+      const limits = locations(source.text);
+      return scope.some(place => limits.some(l => l.split(' ')[0] === place.split(' ')[0]) && !limits.includes(place));
+    });
+    const incorrectAttribute = measures.some(f => f.attribute && !sourceFacts.some(sf =>
+      factMatchesSource(f, [sf]) && (!sf.attribute || sf.attribute === f.attribute)));
+    const ambiguous = measures.some(f => f.role === 'active' && sourceFacts.some(sf =>
+      sf.role === 'previous' && sf.value === f.value && sf.unit === f.unit));
+    const unclear = measures.length && /\b(?:either|or|possibly|maybe|outside|except|unless)\b/i.test(claim)
+      && !sources.some(source => source.text?.includes(claim.trim().replace(/[.!?]$/, '').trim()));
+    const reason = unclear ? 'Conditional or ambiguous instruction requires engineering review.'
+      : ambiguous ? 'Instruction uses a superseded measurement.'
+      : unknown.length ? 'Unknown citation ' + unknown.join(', ')
+      : wrongScope ? 'Location conflicts with the cited scope.'
+      : measures.some(f => f.role === 'negated') ? 'Negated instruction requires engineering review.'
+      : measures.length && !measures.some(f => f.role === 'active') ? 'Missing replacement instruction.'
+      : !invalidFacts.length && incorrectAttribute ? 'Measurement does not match the cited attribute.'
+      : null;
+    if (reason) {
+      unverifiedSentences.push({ sentence, reason });
+      continue;
+    }
     if (sources.length === 0 || invalidFacts.length > 0) {
       unverifiedSentences.push({
         sentence,
@@ -126,7 +194,7 @@ export function verifyDraftCitations(draft, citations, { units = DEFAULT_UNITS, 
       const hasSourceReference = sourceType === 'jira'
         ? typeof source.issueKey === 'string' && source.issueKey.length > 0
         : Number.isInteger(source.versionNumber) && Boolean(source.pageId);
-      if (!hasSourceReference) {
+      if (!hasSourceReference || !source.text?.trim() || source.restricted) {
         unverifiedSentences.push({
           sentence,
           reason: 'A cited source is missing its required source identifier or version.',
@@ -152,7 +220,7 @@ export function verifyDraftCitations(draft, citations, { units = DEFAULT_UNITS, 
   }
 
   return {
-    verified: unverifiedSentences.length === 0,
+    verified: verifiedCount > 0 && unverifiedSentences.length === 0,
     verifiedCount,
     flaggedCount: unverifiedSentences.length,
     verifiedCitations,
@@ -183,7 +251,7 @@ export function findSupersededValueConflicts(replyText, discrepancy, options = {
     const uniqueGovFacts = allGovFacts.filter(
       (g) => !allOverFacts.some((ov) => ov.unit === g.unit && ov.value === g.value),
     );
-    const govFacts = uniqueGovFacts.length > 0 ? uniqueGovFacts : allGovFacts;
+    const govFacts = allGovFacts.length > 1 && uniqueGovFacts.length > 0 ? uniqueGovFacts : allGovFacts;
     for (const row of overriddenRows) {
       const overFacts = extractMeasurementFacts(row.value ?? '', options);
       for (const ov of overFacts) {
@@ -191,9 +259,7 @@ export function findSupersededValueConflicts(replyText, discrepancy, options = {
         if (sameAsGov) {
           continue;
         }
-        const statedInReply = replyFacts.some((rf) => rf.unit === ov.unit && rf.value === ov.value);
-        const govInReply = replyFacts.some((rf) => govFacts.some((g) => g.unit === ov.unit && g.unit === rf.unit && g.value === rf.value));
-        if (statedInReply && !govInReply) {
+        if (replyFacts.some(rf => rf.unit === ov.unit && rf.value === ov.value && rf.role !== 'previous')) {
           const matchingGov = govFacts.find((g) => g.unit === ov.unit) ?? govFacts[0];
           conflicts.push({
             overridden: ov.raw,
@@ -204,5 +270,75 @@ export function findSupersededValueConflicts(replyText, discrepancy, options = {
       }
     }
   }
-  return conflicts;
+  return [...new Map(conflicts.map(c => [c.overridden + "/" + c.governing, c])).values()];
+}
+
+function buildVerificationSources(analysis, citations = []) {
+  const precedentSources = (analysis?.matchedPrecedents ?? [])
+    .filter((p) => p && !p.stale && !p.restricted && p.issueKey && typeof p.answer === 'string' && p.answer.trim())
+    .map((p) => ({
+      marker: p.issueKey,
+      sourceType: 'jira',
+      issueKey: p.issueKey,
+      title: `Approved Precedent ${p.issueKey}`,
+      text: p.answer,
+    }));
+
+  const rawSources = [
+    ...(analysis?.verifiedCitations ?? []),
+    ...(Array.isArray(citations) ? citations : []),
+    ...precedentSources,
+  ];
+  return [...new Map(
+    rawSources
+      .filter((item) => item && item.verified !== false && !item.restricted && typeof item.text === 'string' && item.text.trim())
+      .map((item) => [item.marker ?? item.id ?? `${item.pageId}:${item.sectionNumber}`, {
+        ...item,
+        marker: item.marker ?? item.id ?? `SPEC-${String(item.sectionNumber ?? '').replace(/\s+/g, '-')}`,
+      }]),
+  ).values()];
+}
+
+
+export function verifyReply(candidate, analysis, citations = [], config = {}) {
+  const sources = buildVerificationSources(analysis, citations);
+  const options = { units: config.units, decimalSeparator: config.decimalSeparator };
+  const check = verifyDraftCitations(candidate, sources, options);
+  const conflicts = findSupersededValueConflicts(candidate, analysis?.discrepancy, options);
+  const reasons = conflicts.map(c => c.overridden + ' is superseded by ' + c.governing + '.');
+  const question = locations(analysis?.questionText);
+  for (const place of locations(candidate)) {
+    if (question.some(q => q.split(' ')[0] === place.split(' ')[0]) && !question.includes(place)) {
+      reasons.push('Location differs from the RFI. Confirm ' + place + '.');
+    }
+  }
+  const unresolved = analysis?.discrepancy?.conflicts?.some(c => !c.rows.some(r => r.governing));
+  const scans = analysis?.pdfParseSummary?.scannedFiles ?? [];
+  const skipped = analysis?.pdfParseSummary?.skippedFiles ?? [];
+  const incomplete = analysis?.evidenceComplete === false;
+  const insufficient = incomplete || skipped.length > 0 || !sources.length || !candidate.trim() || unresolved || scans.length > 0;
+  if (!sources.length) reasons.push('No accessible source text. Re-analyze the RFI.');
+  else reasons.push(...check.unverifiedSentences.map(u => u.reason));
+  if (!candidate.trim()) reasons.push('Enter a reply.');
+  if (unresolved) reasons.push('No unique governing measurement. Engineering review required.');
+  if (skipped.length) reasons.push('Manually review ' + skipped.join(', ') + '.');
+  if (incomplete && !scans.length && !skipped.length && !unresolved) reasons.push('Evidence incomplete. Resolve outstanding questions before sign-off.');
+  if (scans.length) reasons.push('Manually confirm dimensions on image-based drawings ' + scans.join(', ') + '.');
+  const hasFact = extractMeasurementFacts(candidate, options).length || extractSectionFacts(candidate).length
+    || extractStandardCodeFacts(candidate).length;
+  const excerpt = candidate.replace(/\[[^\]]+\]/g, '').replace(/[.!?]+$/, '').trim().toLowerCase();
+  const quoted = excerpt.length > 0 && sources.some(s => candidate.includes('[' + s.marker + ']')
+    && s.text.toLowerCase().includes(excerpt));
+  if (sources.length && !hasFact && !quoted) {
+    reasons.push('No checkable claim or matching source excerpt. Add a specific cited requirement.');
+  }
+  const verified = !insufficient && check.verified && reasons.length === 0;
+  return {
+    verified, verifiedCount: verified ? check.verifiedCount : 0,
+    state: verified ? 'verified' : insufficient ? 'insufficient_evidence' : 'conflict',
+    flaggedCount: reasons.length, reasons, conflicts, unverifiedSentences: check.unverifiedSentences,
+    markers: [...new Set(check.verifiedCitations.map(c => c.marker))],
+    summary: verified ? 'Verified ' + check.verifiedCount + ' cited sentence(s).'
+      : (insufficient ? 'Insufficient evidence. ' : 'Blocked. ') + reasons.join(' '),
+  };
 }

@@ -62,4 +62,13 @@ describe('confluenceAccess', () => {
     expect(result.analysis.draft).toBe('Typical slabs are 225 mm thick [SPEC-1].');
     expect(result.analysis.verifiedCitations[0].text).toBe('225 mm slab');
   });
+  test('suppresses legacy duplicate governing decisions without rewriting history', async () => {
+    const analysis = { governingSource: 'CO-04', discrepancy: { rows: [
+      { governing: true, value: '225 mm' }, { governing: true, value: '250 mm' },
+    ] } };
+    const result = await redactInaccessibleConfluenceData({ analysis });
+    expect(result.analysis.discrepancy).toBeNull();
+    expect(result.analysis.evidenceComplete).toBe(false);
+    expect(analysis.discrepancy.rows).toHaveLength(2);
+  });
 });

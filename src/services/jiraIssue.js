@@ -62,11 +62,17 @@ export async function getIssuePdfAttachments(issue, userId) {
     return mime === 'application/pdf'
       || name.endsWith('.pdf')
       || mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-      || name.endsWith('.docx');
-  }).slice(0, MAX_PDF_ATTACHMENTS);
+      || name.endsWith('.docx')
+      || /\.(dwg|dxf|ifc|rvt)$/.test(name);
+  });
 
   const results = [];
-  for (const doc of docs) {
+  for (const [index, doc] of docs.entries()) {
+    if (index >= MAX_PDF_ATTACHMENTS || /\.(dwg|dxf|ifc|rvt)$/i.test(doc.filename)) {
+      results.push({ filename: doc.filename, hasText: false, skippedReason: index >= MAX_PDF_ATTACHMENTS
+        ? 'Attachment analysis limit reached' : 'CAD/BIM geometry requires manual review' });
+      continue;
+    }
     if (!doc?.id) {
       continue;
     }

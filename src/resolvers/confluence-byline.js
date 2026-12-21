@@ -3,6 +3,9 @@ import api, { route } from '@forge/api';
 import { ensureRfiSchema, listAllCitations, listApprovedRulings } from '../services/rfiStore';
 import { enqueueIssueAnalysis } from '../services/rfiAnalysisQueue';
 
+import { chunkSpecPage } from '../services/specChunker';
+import { compareRuling } from '../services/rulingImpact';
+
 const resolver = new Resolver();
 
 async function filterVisibleJiraKeys(keys, userId) {
@@ -79,17 +82,22 @@ resolver.define('getConfluenceSpecBylineData', async (req) => {
   ]);
 
   let currentVersion = null;
+  let sections = [];
   if (userId) {
     try {
       const response = await api.asUser(userId).requestConfluence(
-        route`/wiki/api/v2/pages/${pageId}`,
+        route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`,
       );
       if (response.ok) {
         const page = await response.json();
         currentVersion = page?.version?.number ?? null;
+        const body = page.body?.atlas_doc_format?.value;
+        if (body && currentVersion && page.title) {
+          sections = chunkSpecPage({ pageId, pageTitle: page.title, versionNumber: currentVersion, body });
+        }
       }
     } catch {
-      currentVersion = null;
+      sections = [];
     }
   }
 
@@ -114,6 +122,8 @@ resolver.define('getConfluenceSpecBylineData', async (req) => {
     citationCount: visibleCitingKeys.length,
     rulingCount: visibleRulings.length,
     staleRulingCount,
+    impacts: visibleRulings.filter(r => r.sourceVersion > 0 && r.sourceVersion < currentVersion)
+      .map(r => compareRuling(r, pageCitations, sections)),
     restrictedRfiCount: restrictedCount,
     accessCheckIncomplete: incomplete,
   };

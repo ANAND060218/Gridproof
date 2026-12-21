@@ -1,3 +1,4 @@
+import { nextSampleStep } from './sampleTransition';
 import api, { route } from '@forge/api';
 import {
   listSeedResources,
@@ -368,36 +369,35 @@ async function createIssue(projectKey, issueTypeId, summary, description, assign
   return readJson(response, `Creating sample Jira issue "${summary}"`);
 }
 
-async function transitionIssueToCompleted(issueKey, cachedTransitionId = null) {
-  let transitionId = cachedTransitionId;
-  if (!transitionId) {
-    const transitionsResponse = await api.asUser().requestJira(
-      route`/rest/api/3/issue/${issueKey}/transitions`,
-    );
-    const transitionsPage = await readJson(transitionsResponse, `Finding a completion transition for ${issueKey}`);
-    const transition = (transitionsPage.transitions ?? []).find((candidate) =>
-      candidate.to?.statusCategory?.key === 'done'
-      || /^(?:done|resolved|approved|closed)$/i.test(candidate.to?.name ?? ''),
-    );
-    if (!transition) {
-      throw new Error(`Jira has no available completed/approved transition for sample issue ${issueKey}.`);
+async function transitionIssueToCompleted(issueKey, cachedPath = null) {
+  const path = [];
+  const names = cachedPath ? null : (await getAppSettings())?.approvedStatusNames;
+  while (path.length < 4) {
+    const endpoint = route`/rest/api/3/issue/${issueKey}/transitions`;
+    let step;
+    if (cachedPath) {
+      step = { id: cachedPath[path.length], complete: path.length + 1 === cachedPath.length };
+    } else {
+      const response = await api.asUser().requestJira(endpoint);
+      const page = await readJson(response, 'Finding sample workflow for ' + issueKey);
+      step = nextSampleStep(page.transitions ?? [], names, new Set(path));
+      if (!step) {
+        const available = (page.transitions ?? []).map(t => t.to?.name).filter(Boolean).join(', ');
+        throw new Error('No approval transition for ' + issueKey + '. Check approved statuses in Settings. Available destinations: ' + (available || 'none'));
+      }
     }
-    transitionId = transition.id;
-  }
-
-  const response = await api.asUser().requestJira(
-    route`/rest/api/3/issue/${issueKey}/transitions`,
-    {
+    const response = await api.asUser().requestJira(endpoint, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transition: { id: transitionId } }),
-    },
-  );
-  if (!response.ok) {
-    const details = await response.text();
-    throw new Error(`Completing sample issue ${issueKey} failed with HTTP ${response.status}${details ? `: ${details}` : '.'}`);
+      body: JSON.stringify({ transition: { id: step.id } }),
+    });
+    if (!response.ok) {
+      throw new Error('Completing sample issue ' + issueKey + ' failed with HTTP ' + response.status + '. Check required workflow fields.');
+    }
+    path.push(step.id);
+    if (step.complete) return path;
   }
-  return transitionId;
+  throw new Error('Sample workflow did not reach an approved status within four transitions.');
 }
 
 async function deleteExternalResource(resource) {
@@ -534,7 +534,7 @@ export async function loadSampleProject({
       create: () => createIssue(project.key, issueType.id, CHANGE_ORDER.summary, CHANGE_ORDER.description),
       created,
     });
-    const doneTransitionId = await transitionIssueToCompleted(changeOrder.key);
+    const completionPath = await transitionIssueToCompleted(changeOrder.key);
 
     const humanAssignees = await findHumanAssignees(project.key);
     const historicalIssues = [];
@@ -561,7 +561,7 @@ export async function loadSampleProject({
             ),
             created,
           });
-          await transitionIssueToCompleted(issue.key, doneTransitionId);
+          await transitionIssueToCompleted(issue.key, completionPath);
           await saveApprovedRuling({
             issueKey: issue.key,
             discipline,
@@ -700,7 +700,7 @@ export async function loadSampleProject({
           const isClarification = item.status === 'awaiting_clarification';
 
           await Promise.all([
-            item.status === 'replied' ? transitionIssueToCompleted(issue.key, doneTransitionId) : Promise.resolve(),
+            item.status === 'replied' ? transitionIssueToCompleted(issue.key, completionPath) : Promise.resolve(),
             item.drawingKey
               ? uploadScenarioMediaPair(issue.key, item.drawingKey)
               : Promise.resolve(),

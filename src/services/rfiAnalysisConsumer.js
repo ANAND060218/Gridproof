@@ -33,6 +33,13 @@ const FINAL_STATUSES = new Set(['publishing', 'approved', 'replied']);
 
 const EMPTY_EVIDENCE = {
   draft: null,
+  discrepancy: null,
+  evidenceRows: [],
+  matchedPrecedents: [],
+  pdfParseSummary: null,
+  evidenceNote: null,
+  verifiedCount: 0,
+  flaggedCount: 0,
   evidenceComplete: false,
   verifiedCitations: [],
   governingSource: null,
@@ -105,7 +112,11 @@ export async function handleRfiAnalysis(event, context) {
     });
     await syncRfiProperty(issueKey, userId);
     const clarifications = existing?.analysis?.clarifications ?? [];
-    const clarificationText = clarifications.map((item) => item.text).filter(Boolean).join('\n');
+    // Keep all clarifications for audit. Only the latest explicit grid scopes the decision.
+    const answers = clarifications.map(item => item.text).filter(Boolean);
+    const grid = /\bgrid\s+[a-z]{0,3}[- ]?\d+[a-z]?\b/i;
+    const latestGrid = answers.findLastIndex(text => grid.test(text));
+    const clarificationText = answers.filter((text, i) => i === latestGrid || !grid.test(text)).join('\n');
     const analysis = analyzeRfiQuestion({
       summary: issue.fields?.summary ?? '',
       description: [
@@ -175,7 +186,7 @@ export async function handleRfiAnalysis(event, context) {
     }
 
     const pdfAttachments = typeof getIssuePdfAttachments === 'function'
-      ? await getIssuePdfAttachments(issue, userId).catch(() => [])
+      ? await getIssuePdfAttachments(issue, userId).catch(() => [{ filename: 'Attachments', skippedReason: 'Could not read attachments' }])
       : [];
 
     const evidence = await retrieveRfiEvidence({
@@ -244,8 +255,8 @@ export async function handleRfiAnalysis(event, context) {
     const mergedAnalysis = {
       ...(existing?.analysis ?? {}),
       ...analysis,
+      ...EMPTY_EVIDENCE,
       ...evidence.analysis,
-      ...(evidence.analysis.evidenceComplete ? {} : EMPTY_EVIDENCE),
       ...(suggestedReviewer ? { suggestedReviewer } : {}),
       ...(nativeFieldSync ? { nativeFieldSync } : {}),
       ...(mergedIncompleteNotices.length > 0

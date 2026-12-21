@@ -1,7 +1,7 @@
 import api, { route } from '@forge/api';
 import { chunkSpecPage } from './specChunker';
 import { resolvePrecedence } from './precedenceEngine';
-import { verifyDraftCitations } from './citationVerifier';
+import { verifyDraftCitations, findSupersededValueConflicts } from './citationVerifier';
 import { buildEvidenceRows } from './evidencePresenter';
 import { analyzeDiscrepancies } from './discrepancyEngine';
 import { draftWithLlmOrFallback } from './llmDrafter';
@@ -288,7 +288,9 @@ function toSpecSources(pages, questionText) {
     });
   });
 
-  return rankSections(questionText, sections).slice(0, 3).map((section) => {
+  const unique = new Map(sections.map(s => [[s.pageId, s.sectionNumber, s.text].join('|'), s]));
+  const ranked = rankSections(questionText, [...unique.values()]);
+  const candidates = ranked.map((section) => {
     const page = pages.find((p) => p.id === section.pageId);
     const hasAddendumLabel = (page?.metadata?.labels?.results ?? []).some(
       (label) => String(label?.name ?? '').toLowerCase() === 'addendum',
@@ -305,6 +307,15 @@ function toSpecSources(pages, questionText) {
       title: `${section.sectionNumber} ${section.title}`,
       text: section.text,
     };
+  });
+  const seen = new Set();
+  return candidates.map(source => {
+    const duplicate = candidates.some(s => s !== source && s.marker === source.marker);
+    const marker = duplicate ? source.marker + '-P' + source.pageId : source.marker;
+    let key = marker;
+    for (let i = 2; seen.has(key); i++) key = marker + '-' + i;
+    seen.add(key);
+    return { ...source, marker: key, duplicate };
   });
 }
 
@@ -365,7 +376,7 @@ function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusName
     ? allowedNames.has(statusName.toLowerCase())
     : /^(?:done|resolved|approved|closed)$/i.test(statusCategory);
 
-  if (!statusApproved) {
+  if (!statusApproved || /cancel|reject|declin|withdraw|won.t do/i.test(statusName)) {
     return {
       source: null,
       note: `Candidate change order ${issueKey} was not used because Jira status "${statusName || statusCategory || 'unknown'}" is not in approvedStatusNames.`,
@@ -396,7 +407,7 @@ function evaluateChangeOrder(issue, issueKey, questionText, { approvedStatusName
 
     const broadOverlap = setsIntersect(qLoc.level, coLoc.level) || setsIntersect(qLoc.area, coLoc.area);
     const coHasAnyLocation = Object.values(coLoc).some((s) => s.size > 0);
-    const matched = !hasSpecificConflict && (hasSpecificMatch || (broadOverlap && coLoc.grid.size === 0));
+    const matched = (!coLoc.grid.size || (qLoc.grid.size === 1 && setsIntersect(qLoc.grid, coLoc.grid))) && !hasSpecificConflict && (hasSpecificMatch || (broadOverlap && coLoc.grid.size === 0));
 
     if (!matched) {
       const scopeHint = coLoc.grid.size > 0
@@ -635,6 +646,20 @@ export async function retrieveRfiEvidence({
     }));
   const sources = [...specSources, ...(changeOrderResult.source ? [changeOrderResult.source] : []), ...pdfSources];
   const precedence = resolvePrecedence(sources, config?.precedenceOrder);
+  const disputedSection = precedence.winner.duplicate && sources.some(s =>
+    s !== precedence.winner && s.type === precedence.winner.type
+    && s.sectionNumber === precedence.winner.sectionNumber && s.text !== precedence.winner.text);
+  if (disputedSection) {
+    return {
+      status: 'evidence_pending',
+      analysis: {
+        draft: null, evidenceComplete: false,
+        evidenceRows: buildEvidenceRows({ sources }),
+        note: 'Different versions of the same section appear in multiple sources. Confirm the applicable specification before drafting.',
+      },
+      citations: [],
+    };
+  }
   const deterministicDraft = createDraft(precedence.winner, precedence.reason, questionText, { tied: precedence.tied });
   const usageStore = typeof getLlmUsageCount === 'function' && typeof incrementLlmUsage === 'function'
     ? { getCount: getLlmUsageCount, increment: incrementLlmUsage }
@@ -674,17 +699,28 @@ export async function retrieveRfiEvidence({
   const matchedPrecedents = matchPrecedents(questionText, approvedPrecedents, { page: primaryPage, projectKey });
   const evidenceRows = buildEvidenceRows({
     sources,
-    governingSource: precedence.winner.title,
+    governingSource: precedence.winner.marker,
   });
   const discrepancy = analyzeDiscrepancies(
     [...sources, { type: 'Drawing Note (Reported in RFI)', title: 'RFI Question', text: questionText }],
-    { governingSource: precedence.winner.title, allowedUnits: config?.units },
+    { governingSource: precedence.winner.marker, allowedUnits: config?.units, decimalSeparator: config?.decimalSeparator },
   );
+
+  if (findSupersededValueConflicts(draft, discrepancy, config ?? {}).length) {
+    return {
+      status: 'evidence_pending',
+      analysis: { draft: null, evidenceComplete: false, discrepancy, note: 'Draft conflicts with the governing requirement. Review the evidence.' },
+      citations: [],
+    };
+  }
 
   const parsedPdfNames = (Array.isArray(pdfAttachments) ? pdfAttachments : []).filter((p) => p?.hasText).map((p) => p.filename);
   const scannedPdfNames = (Array.isArray(pdfAttachments) ? pdfAttachments : []).filter((p) => p?.isScannedLikely).map((p) => p.filename);
-  const pdfParseSummary = parsedPdfNames.length > 0 || scannedPdfNames.length > 0
-    ? { parsedFiles: parsedPdfNames, scannedFiles: scannedPdfNames }
+  const skippedFiles = (Array.isArray(pdfAttachments) ? pdfAttachments : [])
+    .filter(p => !p?.isScannedLikely && !p?.hasText)
+    .map(p => p.filename + ' (' + (p.skippedReason ?? 'No readable text') + ')');
+  const pdfParseSummary = parsedPdfNames.length > 0 || scannedPdfNames.length > 0 || skippedFiles.length > 0
+    ? { parsedFiles: parsedPdfNames, scannedFiles: scannedPdfNames, skippedFiles }
     : null;
 
   return {
@@ -694,7 +730,9 @@ export async function retrieveRfiEvidence({
       draftMode: draftResult.draftMode,
       evidenceHash: draftResult.evidenceHash,
       tokensUsed: draftResult.tokensUsed,
-      evidenceComplete: true,
+      evidenceComplete: !scannedPdfNames.length && !skippedFiles.length
+        && !changeOrderResult.note?.startsWith('Multiple approved')
+        && !discrepancy.conflicts?.some(c => !c.rows.some(r => r.governing)),
       governingSource: precedence.winner.title,
       precedenceReason: precedence.reason,
       overriddenSources: precedence.overridden.map((source) => source.title),
@@ -703,7 +741,7 @@ export async function retrieveRfiEvidence({
       flaggedCount: verification.flaggedCount,
       evidenceRows,
       discrepancy,
-      ...(pdfParseSummary ? { pdfParseSummary } : {}),
+      pdfParseSummary,
       ...(matchedPrecedents.length > 0 ? { matchedPrecedents } : {}),
       ...(changeOrderResult.note ? { evidenceNote: changeOrderResult.note } : {}),
       ...(pageNote ? { incompleteNotices: [pageNote] } : {}),

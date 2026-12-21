@@ -13,7 +13,7 @@ export function buildEvidenceRows({
 } = {}) {
   const rows = sources.map((source) => {
     const title = source.title ?? source.pageTitle ?? source.marker ?? 'Source';
-    const isGoverning = Boolean(governingSource && title === governingSource);
+    const isGoverning = Boolean(governingSource && (source.marker === governingSource || title === governingSource));
     const isOverridden = Boolean(governingSource && !isGoverning);
     const sourceType = source.sourceType ?? 'confluence';
     const reference = sourceType === 'jira'

@@ -14,11 +14,30 @@ async function defaultCheckPageAccess(pageId) {
   }
 }
 
+// Old analyses used a title as identity and could flag multiple values or
+// pages as governing. Preserve the stored ruling and suppress unsafe badges.
+function guardLegacyEvidence(analysis) {
+  const rows = analysis?.evidenceRows ?? [];
+  const values = analysis?.discrepancy?.rows ?? [];
+  const duplicateAuthority = rows.filter(r => r.isGoverning).length > 1;
+  const conflictingValues = values.filter(r => r.governing ?? r.isGoverning).length > 1;
+  if (!duplicateAuthority && !conflictingValues) return analysis;
+  return {
+    ...analysis,
+    evidenceComplete: false,
+    discrepancy: null,
+    governingSource: null,
+    evidenceRows: rows.map(r => ({ ...r, isGoverning: false, isOverridden: false })),
+    evidenceNote: 'This earlier analysis identifies more than one governing source or value. Re-analyze open RFIs and review published decisions manually.',
+  };
+}
+
 export async function redactInaccessibleConfluenceData({
   analysis = null,
   citations = [],
   checkPageAccess = defaultCheckPageAccess,
 } = {}) {
+  analysis = guardLegacyEvidence(analysis);
   const pageIds = new Set();
 
   if (analysis?.specPageId) {
@@ -84,6 +103,12 @@ export async function redactInaccessibleConfluenceData({
   const redactedAnalysis = {
     ...analysis,
     incompleteNotices: notices,
+    discrepancy: null,
+    verificationReasons: [],
+    evidenceComplete: restrictedPageIds.includes(String(analysis.specPageId)) ? false : analysis.evidenceComplete,
+    unverifiedSentences: [],
+    overriddenSources: [],
+    precedenceReason: null,
     verifiedCitations: (analysis.verifiedCitations ?? []).map((citation) => (
       isRestricted(citation?.pageId, citation?.sourceType)
         ? { ...citation, text: 'Restricted source', restricted: true }
@@ -101,7 +126,9 @@ export async function redactInaccessibleConfluenceData({
     )),
   };
 
-  if (analysis.specPageId && accessMap.get(String(analysis.specPageId)) === false && typeof analysis.draft === 'string') {
+  if (restrictedPageIds.includes(String(analysis.specPageId)) || analysis.verifiedCitations?.some(c => isRestricted(c.pageId, c.sourceType))) {
+    redactedAnalysis.governingSource = null;
+    redactedAnalysis.pendingOfficialReply = null;
     redactedAnalysis.draft = 'Restricted source: you do not have Confluence permission to view the cited specification page.';
   }
 

@@ -138,4 +138,20 @@ describe('handleRfiAnalysis', () => {
       config: expect.objectContaining({ rfiProjects: ['CLSD'] }),
     }));
   });
+  it('uses the latest explicit grid and retains manual-review evidence', async () => {
+    getRfiRecord.mockResolvedValue({ status: 'evidence_pending', analysis: {
+      clarifications: [{ text: 'Level 3 Grid B4' }, { text: 'Level 3 Grid C2' }],
+    } });
+    analyzeRfiQuestion.mockReturnValue({ status: 'evidence_pending', questionText: 'Grid C2' });
+    retrieveRfiEvidence.mockResolvedValue({ status: 'awaiting_review', citations: [], analysis: {
+      draft: 'Confirm drawing', evidenceComplete: false, pdfParseSummary: { scannedFiles: ['S-204.pdf'] },
+    } });
+    await handleRfiAnalysis({ body: { issueKey: 'CLSD-17', userId: 'account-123', force: true } }, {});
+    const input = analyzeRfiQuestion.mock.calls.at(-1)[0];
+    expect(input.description).toContain('Grid C2');
+    expect(input.description).not.toContain('Grid B4');
+    expect(saveRfiAnalysis.mock.calls.at(-1)[0].analysis).toMatchObject({
+      draft: 'Confirm drawing', evidenceComplete: false, pdfParseSummary: { scannedFiles: ['S-204.pdf'] },
+    });
+  });
 });

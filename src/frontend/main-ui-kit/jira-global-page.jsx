@@ -173,6 +173,7 @@ const App = () => {
   const [holidayPickerValue, setHolidayPickerValue] = useState('');
   const [llmEnabled, setLlmEnabled] = useState(false);
   const [syncNativeJiraFields, setSyncNativeJiraFields] = useState(false);
+  const [approvalStatuses, setApprovalStatuses] = useState('Approved, Done');
   const [coordinatorGroup, setCoordinatorGroup] = useState('');
   const [reviewerGroup, setReviewerGroup] = useState('');
   const [showPermissions, setShowPermissions] = useState(false);
@@ -193,6 +194,7 @@ const App = () => {
     setHolidays(Array.isArray(nextData?.settings?.holidays) ? nextData.settings.holidays : []);
     setLlmEnabled(nextData?.settings?.llmEnabled === true);
     setSyncNativeJiraFields(nextData?.settings?.syncNativeJiraFields === true);
+    setApprovalStatuses((nextData?.settings?.approvedStatusNames ?? ['Approved', 'Done']).join(', '));
     setCoordinatorGroup(nextData?.settings?.coordinatorGroup ?? '');
     setReviewerGroup(nextData?.settings?.reviewerGroup ?? '');
   };
@@ -217,6 +219,7 @@ const App = () => {
           holidays,
           llmEnabled,
           syncNativeJiraFields,
+          approvedStatusNames: approvalStatuses.split(',').map(s => s.trim()).filter(Boolean),
           coordinatorGroup: coordinatorGroup.trim() || null,
           reviewerGroup: reviewerGroup.trim() || null,
         });
@@ -263,6 +266,7 @@ const App = () => {
         holidays,
         llmEnabled,
         syncNativeJiraFields,
+        approvedStatusNames: approvalStatuses.split(',').map(s => s.trim()).filter(Boolean),
         coordinatorGroup: coordinatorGroup.trim() || null,
         reviewerGroup: reviewerGroup.trim() || null,
       });
@@ -894,6 +898,7 @@ const App = () => {
               || JSON.stringify(holidays) !== JSON.stringify(saved.holidays ?? [])
               || llmEnabled !== (saved.llmEnabled === true)
               || syncNativeJiraFields !== (saved.syncNativeJiraFields === true)
+              || approvalStatuses !== (saved.approvedStatusNames ?? ['Approved', 'Done']).join(', ')
               || coordinatorGroup.trim() !== (saved.coordinatorGroup ?? '')
               || reviewerGroup.trim() !== (saved.reviewerGroup ?? '')
             );
@@ -1038,6 +1043,9 @@ const App = () => {
                     <Box xcss={settingsCardStyle}>
                       <Stack space="space.150">
                         <Heading size="medium">Automation & AI</Heading>
+                        <Label labelFor="approved-states">Approved change order statuses</Label>
+                        <Textfield id="approved-states" value={approvalStatuses} onChange={e => setApprovalStatuses(e.target.value)} />
+                        <Text>Enter comma-separated Jira status names that mean approval. Sample setup uses the first available match. It may first move sample issues through In Progress, In Review or Pending.</Text>
                         <Stack space="space.025">
                           <Inline spread="space-between" alignBlock="center">
                             <Label labelFor="forge-llm-mode">Forge LLM Drafting (Claude)</Label>

@@ -106,6 +106,8 @@ const App = () => {
     const nextData = await invoke('getRfiPanelData');
     setData(nextData);
     if (nextData?.record?.analysis?.pendingOfficialReply || nextData?.record?.analysis?.draft) {
+      setVerifyPreview(null);
+      setOverrideReason('');
       setDraftEdit(
         nextData.record.analysis.pendingOfficialReply ?? nextData.record.analysis.draft,
       );
@@ -357,7 +359,12 @@ const App = () => {
           </Inline>
 
           {(() => {
-            const govValue = analysis?.discrepancy?.rows?.find((r) => r.governing ?? r.isGoverning)?.value ?? null;
+            const rows = analysis?.discrepancy?.rows ?? [];
+            const leaders = rows.filter(r => r.governing ?? r.isGoverning);
+            const decision = leaders.length === 1 ? leaders[0] : null;
+            const steps = [...new Map(rows.map(row => [row.value, row])).values()]
+              .map(row => leaders.find(r => r.value === row.value) ?? rows.find(r => r.value === row.value && r.pageId) ?? row)
+              .sort((a, b) => Number(a.governing) - Number(b.governing) || Number(!!a.pageId) - Number(!!b.pageId));
             const nextAction = needsClarification
               ? 'Submit Clarification or Proceed'
               : awaitingReview
@@ -367,12 +374,35 @@ const App = () => {
                   : 'Refresh';
             return (
               <Box xcss={itemCardStyle}>
-                <Inline space="space.150" spread="space-between" alignBlock="center">
-                  <Text>Governing: {analysis?.governingSource ?? 'Pending'}</Text>
-                  {govValue ? <Text>Value: {govValue}</Text> : null}
-                  <Text>Clock: {clockSummary ? clockLabel : '—'}</Text>
-                  <Text>Next: {nextAction}</Text>
-                </Inline>
+                <Stack space="space.100">
+                  <Text>{data.issueKey} · {data.issueSummary}</Text>
+                  <Heading size="medium">{decision ? decision.value + ' · ' + decision.attribute : rows.length ? 'Engineering review required' : analysis?.governingSource ?? 'Awaiting evidence'}</Heading>
+                  {decision ? <Text>{decision.reference}</Text> : null}
+                  {analysis?.precedenceReason ? <Text>{analysis.precedenceReason}</Text> : null}
+                  {decision ? (
+                    <Inline space="space.100" shouldWrap>
+                      {steps.map(row => (
+                        <Stack key={row.value} space="space.025">
+                          <Lozenge appearance={row.governing ? 'success' : 'default'}>
+                            {row.value} · {row.governing ? 'Governs' : rows.some(r => r.role === 'previous' && r.value === row.value) ? 'Superseded' : 'Conflicts'}
+                          </Lozenge>
+                          {row.issueKey ? <Link href={'/browse/' + row.issueKey}>{row.issueKey}</Link>
+                            : row.pageId ? <Link href={'/wiki/pages/viewpage.action?pageId=' + row.pageId}>Spec {row.versionOrDate}</Link>
+                            : <Text>{row.source}</Text>}
+                        </Stack>
+                      ))}
+                    </Inline>
+                  ) : null}
+                  {(analysis?.pdfParseSummary?.scannedFiles ?? []).map(name => (
+                    <Text key={name}>{name} is image-based. Confirm dimensions manually before sign-off.</Text>
+                  ))}
+                  {(analysis?.pdfParseSummary?.skippedFiles ?? []).map(name => (
+                    <Text key={name}>Manual check required · {name}</Text>
+                  ))}
+                  {analysis?.evidenceComplete === false ? <Text>Incomplete evidence · manual confirmation required</Text> : null}
+                  {analysis?.evidenceNote ? <Text>{analysis.evidenceNote}</Text> : null}
+                  <Text>Reviewer · {analysis?.approvedByName ?? data.reviewerName ?? analysis?.assignedReviewer?.displayName ?? 'Unassigned'} | Due · {clockSummary?.deadlineDate ?? 'Pending'} | {nextAction}</Text>
+                </Stack>
               </Box>
             );
           })()}
@@ -468,20 +498,7 @@ const App = () => {
             <TabPanel>
               <Stack space="space.150">
                 {analysis?.evidenceRows?.length ? (
-                  <Inline space="space.050" alignBlock="center">
-                    {analysis.evidenceRows.map((row, idx) => (
-                      <Lozenge
-                        key={`strip-${row.marker}`}
-                        appearance={row.isGoverning ? 'success' : 'default'}
-                      >
-                        {idx > 0 ? '> ' : ''}{row.marker ?? row.reference} ({row.isGoverning ? 'Gov' : 'Sup'})
-                      </Lozenge>
-                    ))}
-                  </Inline>
-                ) : analysis?.governingSource ? (
-                  <Inline space="space.050">
-                    <Lozenge appearance="success">{analysis.governingSource} (Governing)</Lozenge>
-                  </Inline>
+                  <Text>Review the source versions and links in Evidence &amp; Chart before signing.</Text>
                 ) : null}
 
                 {(awaitingReview || publishing) && (analysis?.draft || analysis?.pendingOfficialReply) ? (
@@ -492,14 +509,14 @@ const App = () => {
                         {analysis?.draftMode ? (
                           <Lozenge appearance={analysis.draftMode === 'llm-cited' ? 'success' : 'default'}>
                             {analysis.draftMode === 'llm-cited'
-                              ? `Forge LLM (Claude) + Verified (${analysis.tokensUsed ?? 0} tok)`
+                              ? `Forge LLM draft (${analysis.tokensUsed ?? 0} tok)`
                               : analysis.draftMode === 'cached'
-                                ? 'Cached + Verified'
-                                : 'Extractive + Verified'}
+                                ? 'Cached draft'
+                                : 'Extractive draft'}
                           </Lozenge>
                         ) : null}
                       </Inline>
-                      <Text>Auto-filled from verified citations. Edit if needed (re-verified on publish), then approve & publish.</Text>
+                      <Text>Check the cited instructions and location. Publishing runs verification again.</Text>
                       <Text>Verification Scope: numeric measurements, fire ratings, standard codes & spec sections.</Text>
                       {data?.unrestrictedApprovalMode ? (
                         <SectionMessage appearance="warning" title="Open Reviewer Mode">
@@ -507,7 +524,7 @@ const App = () => {
                         </SectionMessage>
                       ) : null}
                       <TextArea
-                        label={publishing ? 'Saved official reply (resume publishing)' : 'Verified draft (edit before publishing)'}
+                        label={publishing ? 'Saved official reply (resume publishing)' : 'Draft for human review'}
                         value={draftEdit}
                         isDisabled={publishing}
                         onChange={(event) => {
@@ -521,9 +538,9 @@ const App = () => {
                           <Text>{verifyPreview.summary}</Text>
                         </SectionMessage>
                       ) : null}
-                      {!publishing && typeof analysis?.draft === 'string' && draftEdit.trim() !== analysis.draft.trim() ? (
+                      {!publishing && (verifyPreview?.verified === false || !analysis?.evidenceComplete || draftEdit.trim() !== analysis?.draft?.trim()) ? (
                         <Textfield
-                          label="Override reason (required if edited numbers are not in a cited source)"
+                          label="Human override reason (minimum 10 characters if verification fails)"
                           value={overrideReason}
                           onChange={(event) => setOverrideReason(event.target.value)}
                           placeholder="Explain why an edited measurement differs from cited text..."
@@ -657,8 +674,8 @@ const App = () => {
                             { key: 'status', content: 'Authority' },
                           ],
                         }}
-                        rows={analysis.evidenceRows.map((row) => ({
-                          key: row.marker,
+                        rows={analysis.evidenceRows.map((row, idx) => ({
+                          key: row.marker + '-' + idx,
                           cells: [
                             { key: 'type', content: <Text>{row.type}</Text> },
                             {
@@ -685,7 +702,7 @@ const App = () => {
                               ) : row.isGoverning ? (
                                 <Lozenge appearance="success">Governing</Lozenge>
                               ) : (
-                                <Lozenge appearance="default">Superseded</Lozenge>
+                                <Lozenge appearance="default">{row.isOverridden ? 'Superseded' : 'Review'}</Lozenge>
                               ),
                             },
                           ],
@@ -744,7 +761,7 @@ const App = () => {
                               key: 'gov',
                               content: row.governing
                                 ? <Lozenge appearance="success">Governing</Lozenge>
-                                : <Text>No</Text>,
+                                : <Text>{row.role === 'previous' ? 'Superseded' : row.role === 'corroborating' ? 'Matches' : 'Conflicts'}</Text>,
                             },
                           ],
                         }))}
@@ -754,7 +771,7 @@ const App = () => {
                         data={analysis.discrepancy.rows.map((row) => ({
                           label: `${row.reference} (${row.value})`,
                           value: row.normalized,
-                          role: row.governing ? 'Governing' : 'Conflicting',
+                          role: row.governing ? 'Governing' : row.role === 'previous' ? 'Superseded' : row.role === 'corroborating' ? 'Matches' : 'Conflicting',
                         }))}
                         xAccessor="label"
                         yAccessor="value"

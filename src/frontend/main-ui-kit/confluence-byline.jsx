@@ -90,6 +90,13 @@ function ConfluenceBylineApp() {
         </SectionMessage>
       ) : null}
 
+      {(data.impacts ?? []).map((impact, i) => (
+        <Stack key={impact.issueKey + '-' + i} space="space.025">
+          <Link href={'/browse/' + impact.issueKey}>{impact.issueKey} · v{impact.version} → v{data.currentVersion}</Link>
+          <Text>{impact.reason}</Text>
+        </Stack>
+      ))}
+      <Text>Checks up to 100 stored citation records and 50 approved rulings. Confirm changes with the reviewer.</Text>
       {data.restrictedRfiCount > 0 ? (
         <SectionMessage appearance="information" title="Restricted Jira RFIs hidden">
           <Text>
