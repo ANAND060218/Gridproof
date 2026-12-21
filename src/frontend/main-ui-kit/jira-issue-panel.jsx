@@ -228,7 +228,7 @@ const App = () => {
     setError('');
     try {
       const res = await invoke('verifyDraftPreview', { officialReply: draftEdit });
-      setVerifyPreview(res);
+      setVerifyPreview({ ...res, checkedText: draftEdit });
     } catch (actionError) {
       setError(actionError.message);
     } finally {
@@ -526,16 +526,19 @@ const App = () => {
                       <TextArea
                         label={publishing ? 'Saved official reply (resume publishing)' : 'Draft for human review'}
                         value={draftEdit}
-                        isDisabled={publishing}
+                        isDisabled={publishing || busy}
                         onChange={(event) => {
                           setDraftEdit(event.target.value);
                           setVerifyPreview(null);
                         }}
                         minimumRows={4}
                       />
-                      {verifyPreview ? (
+                      {verifyPreview && verifyPreview.checkedText === draftEdit ? (
                         <SectionMessage appearance={verifyPreview.verified ? 'success' : 'error'}>
-                          <Text>{verifyPreview.summary}</Text>
+                          <Stack space="space.050">
+                            <Text>{verifyPreview.summary}</Text>
+                            {verifyPreview.measurements?.length ? <Text>Measurements checked · {verifyPreview.measurements.join(', ')}</Text> : null}
+                          </Stack>
                         </SectionMessage>
                       ) : null}
                       {!publishing && (verifyPreview?.verified === false || !analysis?.evidenceComplete || draftEdit.trim() !== analysis?.draft?.trim()) ? (

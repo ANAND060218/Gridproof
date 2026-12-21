@@ -83,3 +83,11 @@ test('only configured final states complete a multi-step sample workflow', () =>
   expect(nextSampleStep([start], null, new Set(['1']))).toBeNull();
   expect(nextSampleStep([start, finish], null, new Set())).toEqual({ id: '2', complete: true });
 });
+
+test('legacy site unit filters cannot let an outdated fire rating pass', () => {
+  const text = 'Seal penetrations through fire-resistance-rated assemblies with a 3 hr tested system per UL 1479 and ASTM E814 suitable for mixed copper and PVC services.';
+  const record = { verifiedCitations: [{ marker: 'SPEC-07-84-00', pageId: '123', versionNumber: 3, text }] };
+  const check = candidate => verifyReply(candidate + ' [SPEC-07-84-00].', record, [], { units: ['mm', 'cm'] });
+  expect(check(text.slice(0, -1))).toMatchObject({ verified: true, measurements: ['3 hr'] });
+  expect(check(text.slice(0, -1).replace('3 hr', '2 hr'))).toMatchObject({ verified: false, measurements: ['2 hr'] });
+});

@@ -58,3 +58,11 @@ flowchart TB
 - **Storage & AI:** `sql` (`engine: mysql`), `llm` (`model: [claude]`, opt-in)
 - **Automation:** `trigger` (`avi:jira:created:issue`, `avi:confluence:updated:page`, `avi:forge:installed:app`, `avi:forge:upgraded:app`), `consumer` (`rfi-analysis-queue`, `schema-migration-queue`), `scheduledTrigger` (`interval: day`)
 - **Rovo & MCP:** `rovo:agent`, `rovo:skill`, `rovo:mcp`, 11 `action` modules
+
+## Verification and publication
+
+Jira preview, the Rovo and MCP draft check, and first-time publication call `verifyReply` with accessible citations. The verifier checks explicit markers, supported facts, replacement direction and location. A configured unit list extends the built-in set. The preview identifies the measurements checked. Missing or unreadable evidence requires review.
+
+The approval claim stores the reviewer account, exact reply, publication mode, original outcome, reasons and any human override before Jira receives a comment. A retry checks that identity, mode and text, then reconciles comment properties using the saved publication ID. Legacy claims missing reviewer identity require administrator review.
+
+The Confluence byline compares each accessible older ruling against its pinned section snapshot when available. When a snapshot is unavailable or no unique current section exists, the byline requests manual review. An unchanged section can still be affected by a change elsewhere in the project.

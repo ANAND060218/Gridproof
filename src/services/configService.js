@@ -67,7 +67,7 @@ export function normalizeConfig(raw = {}) {
       : [...DEFAULT_CONFIG.precedenceOrder],
     botIgnoreList: toStringArray(source.botIgnoreList, DEFAULT_CONFIG.botIgnoreList),
     units: source.units?.length
-      ? toStringArray(source.units, DEFAULT_CONFIG.units)
+      ? [...new Set([...DEFAULT_CONFIG.units, ...toStringArray(source.units, DEFAULT_CONFIG.units)])]
       : [...DEFAULT_CONFIG.units],
     decimalSeparator: source.decimalSeparator === ',' ? ',' : '.',
     nonDrawingPrefixes: source.nonDrawingPrefixes?.length

@@ -9,3 +9,7 @@ These are author-written synthetic examples with mocked service responses. They 
 ## Field evaluation protocol
 
 Give two reviewers the same set of previously unseen RFIs with approved reference decisions. Alternate manual and assisted workflows, then swap tasks so nobody sees the same question twice. Record each issue key, document versions, expected location and authority, retrieval seconds, draft seconds, incorrect instructions blocked, false alarms, missed deadlines and reviewer corrections. Include scanned drawings and non-applicable orders. Report sample size, medians, disagreement counts and exclusions. Keep the reference decisions separate until scoring.
+
+## Fire rating regression
+
+On a sample issue whose cited source says 3 hr, preview the unchanged draft. Confirm the measurements line includes 3 hr. Change only the rating to 2 hr and verify again. Expect a conflict even when the installation originally saved only length units. Restore the draft before leaving the panel.

@@ -24,8 +24,11 @@ export function parseNumberToken(raw, decimalSeparator = '.') {
 }
 
 function buildMeasurementPattern(units = DEFAULT_UNITS) {
-  const escaped = units
-    .filter((u) => u !== 'in' && u !== 'n')
+  // Older installations persisted a shorter unit list. Site additions must
+  // never switch off checks for supported dimensions such as fire ratings.
+  const escaped = [...new Set([...DEFAULT_UNITS, ...(units ?? [])])]
+    .filter((u) => u && u !== 'in' && u !== 'n')
+    .sort((a, b) => b.length - a.length)
     .map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('|');
   return new RegExp(`(?<![A-Za-z0-9.])(\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)\\s?(${escaped})(?![A-Za-z])`, 'gi');
@@ -337,6 +340,7 @@ export function verifyReply(candidate, analysis, citations = [], config = {}) {
     verified, verifiedCount: verified ? check.verifiedCount : 0,
     state: verified ? 'verified' : insufficient ? 'insufficient_evidence' : 'conflict',
     flaggedCount: reasons.length, reasons, conflicts, unverifiedSentences: check.unverifiedSentences,
+    measurements: extractMeasurementFacts(candidate, options).map(f => f.raw),
     markers: [...new Set(check.verifiedCitations.map(c => c.marker))],
     summary: verified ? 'Verified ' + check.verifiedCount + ' cited sentence(s).'
       : (insufficient ? 'Insufficient evidence. ' : 'Blocked. ') + reasons.join(' '),
