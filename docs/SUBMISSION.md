@@ -24,6 +24,6 @@ An order can contain both the old and new requirement. Matching a number to a do
 
 Validate on independently reviewed projects and measure retrieval and drafting time. Scanned drawings and CAD geometry still require manual inspection.
 
-[Install and test](JUDGE_INSTRUCTIONS.md) · [Evaluation](EVALUATION.md) · [Source](https://github.com/ANAND060218/Gridproof)
+[Demo video](https://youtu.be/M-jWn5LLbLM) · [Install and test](JUDGE_INSTRUCTIONS.md) · [Evaluation](EVALUATION.md) · [Source](https://github.com/ANAND060218/Gridproof)
 
 Forge app ID `d2247687-40a4-4e48-aed6-b73d2453d374`

@@ -11,7 +11,7 @@
 
 Tomorrow’s pour is on hold. Drawing S-204 says **200 mm**. The specification says **225 mm**. An approved change order calls for **250 mm**, but only at Level 3, Grid B4. Which instruction can the engineer sign?
 
-Gridproof brings the evidence into Jira, checks the proposed instruction against cited documents and records who approved it. [Try the two-location test](docs/JUDGE_INSTRUCTIONS.md) or [read the project story](docs/SUBMISSION.md).
+Gridproof brings the evidence into Jira, checks the proposed instruction against cited documents and records who approved it. [Watch the demo](https://youtu.be/M-jWn5LLbLM) · [Try the two-location test](docs/JUDGE_INSTRUCTIONS.md) · [Read the project story](docs/SUBMISSION.md).
 
 ## Why Forge (Main Technology Requirement)
 `gridproof` runs **100% on Atlassian** (`Runs on Atlassian`, `nodejs24.x` on `arm64`, zero `permissions.external` egress). Jira Service Management / Jira Cloud (`jira:issuePanel`, `jira:globalPage`) handles RFI intake, human sign-off, and governance; Confluence (`confluence:contentBylineItem` and `avi:confluence:updated:page`) provides version-pinned specification sections and live stale-ruling detection; **Forge SQL** persists spec chunks, citations, contract clocks, and approved rulings; **`@forge/events`** runs asynchronous analysis and verification as the invoking user (`allowImpersonation`); **Teamwork Graph** surfaces cross-project contributor active work and reviewer workload; and **Rovo Agent + Skill + MCP** expose 11 permission-filtered tools inside Atlassian and to external MCP clients.
